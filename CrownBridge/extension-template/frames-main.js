@@ -1,9 +1,9 @@
-// A background frame clock for the one embedded CAD document. Ordinary frames
+// A background frame clock for CAD documents embedded by Bell. Ordinary frames
 // keep their native IDs. No focus, visibility override, or input simulation.
 (() => {
   'use strict'
   if(location.origin!=='https://cad-aps2.crowncad.com' ||
-     !["/cad/workspace/p/__PROJECT__/d/__PART__", "/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__", "/cad/workspace/p/__PROJECT__/d/__DRAWING__"].includes(location.pathname) ||
+     !/^\/cad\/workspace\/p\/[0-9a-f]{24}\/d\/[0-9a-f]{24}$/.test(location.pathname) ||
      location.ancestorOrigins[0]!=='https://v2.bell-lab.com')return
   const request=window.requestAnimationFrame.bind(window)
   const cancel=window.cancelAnimationFrame.bind(window)

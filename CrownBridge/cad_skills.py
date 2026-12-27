@@ -74,10 +74,10 @@ class CADSkills:
         return self.target
 
     @staticmethod
-    def native_assembly(record,folder,branches,pace=.32):
+    def native_assembly(record,folder,branches,pace=.32,catalog_first=False):
         """Replay a local five/Flange record through Bridge on new Bell test branches."""
         from assembly_series import run_batch
-        return run_batch(record,folder,branches,pace)
+        return run_batch(record,folder,branches,pace,catalog_first)
 
     @staticmethod
     def from_model(model,count=None):

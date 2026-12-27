@@ -211,9 +211,11 @@ class Run:
             self.solid(i,name)
         self.pattern()
 
-    def check_save(self):
+    def mass_scope(self,txt):
+        """True when the mass panel is about the document being built."""
+        return not hasattr(self.con,'branch') or '分支:'+str(self.con.branch)+'\n' in txt
+    def properties(self):
         t=now()
-        baseline=load(BASE.parent/'Flange'/'bell-native.json')
         s=self.call(c('评估',200),c('质量属性',400))
         self.wait(lambda q:'选择当前文档' in q['tail'],'Mass panel')
         self.call(c('选择当前文档',440))
@@ -221,8 +223,7 @@ class Run:
             txt=self.con.send(dict(do='page'))['page']
             if '体积 =' in txt and 'Z轴 =' in txt:break
             time.sleep(.13)
-        if hasattr(self.con,'branch'):
-            require('分支:'+str(self.con.branch)+'\n' in txt,'Mass properties branch mismatch')
+        require(self.mass_scope(txt),'Mass properties branch mismatch')
         def read(label):
             m=re.search(r'(?m)^'+label+r'\s*=\s*([0-9.+\-]+)',txt)
             require(m,'Property missing: '+label)
@@ -231,6 +232,10 @@ class Run:
         centroid=[read(k+'轴') for k in 'XYZ']
         self.call(c('#buttonClose',230),c('特征',160,nth=0,guard='tab-item'))
         self.emit('validated',volume=volume,area=area,centroid=centroid,seconds=round(now()-t,3))
+        return volume,area,centroid
+    def check_save(self):
+        baseline=load(BASE.parent/'Flange'/'bell-native.json')
+        volume,area,centroid=self.properties()
         require(native_tree(self.s,9) and self.s['bodies']==1,'Tree verification')
         require(abs(volume-baseline['volume_mm3'])<.5 and abs(area-baseline['area_mm2'])<1.5 and max(abs(v-b) for v,b in zip(centroid,baseline['centroid_mm']))<.005,'Properties differ; not saving')
         self.save_verified()

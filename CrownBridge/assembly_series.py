@@ -3,6 +3,7 @@ from bridge_series import Background,Timed,Session,Disconnected,now,require,tool
 from native_flange import source,load,native_plan,verify_plan
 from bell_fit import insert_on_branch, fork
 from pathlib import Path
+from contextlib import contextmanager
 import re,time,json,argparse
 
 def configured_document():
@@ -28,23 +29,39 @@ class Link(Background):
         raise TimeoutError('Branch list not ready')
 
 class SourceRun(Timed):
+    def axis_empty(self):
+        return '轴\n角度' in dialog(self.s,'CmdCircularPattern') and not confirmable(self.s)
+    def reselect_axis(self):
+        """Retry only while the axis field is empty. Never replace a selection."""
+        a=self.con
+        old=a.phase
+        a.phase='prepare'
+        tries=[]
+        try:
+            # The first offset is the verified one; the others stay close to it.
+            for dx,dy in [(-42,-9),(-38,-11),(-45,-6)]:
+                if not self.axis_empty():break
+                self.viewport()
+                self.call(action('keys',self.ref,920,key='7',ctrl=True),c(self.fit_id(),800,guard='ZoomToFit'))
+                self.call()
+                if not self.axis_empty():break
+                self.viewport()
+                x,y=self.x+dx*self.z,self.y+dy*self.z
+                self.call(c('轴',300),self.op('move',x,y,280),self.op('pick',x,y,520))
+                stop=now()+1.5
+                while self.axis_empty() and now()<stop:
+                    time.sleep(.2)
+                    self.call()
+                tries.append(dict(at=[dx,dy],empty=self.axis_empty()))
+        finally:a.phase=old
+        if tries:self.emit('axis.reselected',canvas=canvas(self.s)[-1],tries=tries)
     def wait(self,pred,label,timeout=12):
         if label=='Waiting for array axis' and not pred(self.s):
             time.sleep(.45)
             self.call()
-            if '轴\n角度' in dialog(self.s,'CmdCircularPattern') and not confirmable(self.s):
-                self.viewport()
-                a=self.con
-                old=a.phase
-                a.phase='prepare'
-                try:
-                    self.call(action('keys',self.ref,920,key='7',ctrl=True),c(self.fit_id(),800,guard='ZoomToFit'))
-                    self.call()
-                    if '轴\n角度' in dialog(self.s,'CmdCircularPattern'):
-                        self.call(c('轴',300),self.op('move',self.x-42*self.z,self.y-9*self.z,280),
-                            self.op('pick',self.x-42*self.z,self.y-9*self.z,520))
-                        self.emit('axis.reselected')
-                finally:a.phase=old
+            self.reselect_axis()
+            found=re.search(r'轴\n([^\n]+的(?:面|边线)\[\d+\])',dialog(self.s,'CmdCircularPattern'))
+            require(not found or re.match(r'拉伸切除\d+的',found[1]),'Wrong array axis '+(found[1] if found else ''))
         return super().wait(pred,label,timeout)
     def history_check(self,expected,*,after_reload=False):
         # This pipeline creates one cylinder and never edits its radius for test cuts.
@@ -54,8 +71,10 @@ class SourceRun(Timed):
         return super().history_check(expected,after_reload=after_reload)
 
 class Trial:
-    def __init__(self,a,out,branch,plan):
+    def __init__(self,a,out,branch,plan,catalog_first=False):
         self.a=a
+        self.catalog_first=catalog_first
+        self.reloaded=False
         self.r=SourceRun(a,out)
         self.r.plan=plan
         self.id=branch
@@ -69,6 +88,13 @@ class Trial:
     def send(self,*ops):
         self.s=self.a.send(*ops)
         return self.s
+    @contextmanager
+    def paced(self):
+        """Use the pacing already proven on the flange. Only for steps that poll their result."""
+        old=self.a.phase
+        self.a.phase='assembly'
+        try:yield
+        finally:self.a.phase=old
     def rows(self,group,*words):
         return tools(self.a,group,*words)
     def wait(self,pred,label,seconds=30):
@@ -158,15 +184,21 @@ class Trial:
             a.instance=None
             time.sleep(1.6)
         self.change(lambda s:s['doc']==TEST and s['bodies']>=0,'Test part')
-    def refresh_catalog(self):
+    def reload_source(self):
+        """Reload the CAD frame on the source part, once per round. The extension
+        cannot route to any other document, and open tabs do not survive."""
+        require(not self.reloaded,'Only one catalog reload per round')
         s=self.send()
         require(not s['buttons'] and '正在草图' not in s['tail'],'Close commands first')
         old=s['instance']
         require(self.a.call(action='openKnown',allowVisible=True,instance=old,target='test')['opening']=='test','Catalog refresh refused')
+        self.reloaded=True
         self.a.scope=None
         self.a.instance=None
         time.sleep(1.7)
         self.change(lambda s:s['instance']!=old and s['doc']==TEST and s['bodies']==2,'Refresh assembly list',195)
+    def refresh_catalog(self):
+        self.reload_source()
         self.mark('catalog_ready',view=self.a.scope[2])
     def new_drawing(self):
         self.a.scope=None
@@ -183,7 +215,8 @@ class Trial:
         s=self.change(lambda s:s['doc']!=TEST and '图纸1' in page(self.a) and self.drawing in page(self.a),'Open drawing')
         self.draw_id=s['doc']
         self.mark('drawing',doc=s['doc'],name=self.drawing)
-    def picker(self):
+    def open_picker(self):
+        require(self.s['doc']==self.draw_id and not self.s['buttons'],'Wrong drawing')
         rows=self.rows('tools','DrawingStandardThreeViews')
         if not rows:
             base=one([v for v in self.rows('tools','DrawingModelView') if v[2].startswith('tool-item-')])
@@ -196,23 +229,66 @@ class Trial:
         self.wait(lambda s:'当前项目' in str(s['dialogs']),'Project picker')
         k=one([q for q in self.rows('panels','装配') if q[5]=='装配' and q[2].startswith('dialogTabSpan')])
         if 'active-tab' not in k[3]:self.send(c(k[0],650,guard='装配'))
+    def search(self,seconds=12):
+        """Read-only. Return the row of the exact assembly name, or None when time is up."""
         f=one(fields(self.s,'dialogInputSearch'))
-        self.send(action('documentSearch',f[0],1010,value=self.asm,guard='dialogInputSearch'))
-        def found(s):
-            return one(fields(s,'dialogInputSearch'))[6]==self.asm and len([v for v in self.rows('panels',self.asm) if v[1]=='SPAN' and v[4]==self.asm])==1
-        self.wait(found,'Assembly search '+self.asm,12)
-        row=one(self.rows('panels','doc-element-content'))
+        start=now()
+        self.mark('catalog.query',name=self.asm,after_reload=self.reloaded)
+        self.send(action('documentSearch',f[0],260,value=self.asm,guard='dialogInputSearch'))
+        while True:
+            spans=[]
+            if one(fields(self.s,'dialogInputSearch'))[6]==self.asm:
+                spans=[v for v in self.rows('panels',self.asm) if v[1]=='SPAN' and v[4]==self.asm]
+            if len(spans)==1:
+                rows=self.rows('panels','doc-element-content')
+                # Several rows may be the list before filtering, whose nodes can be reused.
+                # Accept them only after the wait used so far, and only the exact name's own row.
+                if len(rows)>1:
+                    rows=[v for v in inspect(self.a,spans[0][0],[])['chain'] if 'doc-element-content' in v[3].split()] if now()-start>=1 else []
+                if len(rows)==1:
+                    self.mark('catalog.match',name=self.asm,after_reload=self.reloaded,seconds=round(now()-start,3))
+                    return rows[0]
+            if now()-start>seconds:
+                self.mark('catalog.absent',name=self.asm,after_reload=self.reloaded,exact=len(spans))
+                return None
+            time.sleep(.17 if now()-start<3 else .42)
+            self.send()
+    def close_picker(self):
+        """Leave the command without confirming it, then check that no view exists."""
+        for _ in range(2):
+            if not self.s['buttons']:break
+            ref=one([b[0] for b in self.s['buttons'] if b[1]=='关闭' and not b[2]])
+            self.send(c(ref,400,guard='关闭'))
+            self.wait(lambda s:ref not in [b[0] for b in s['buttons']],'Close project picker',10)
+        require(not self.s['buttons'] and '当前项目' not in str(self.s['dialogs']) and '工程图视图1' not in page(self.a),'Project picker did not close cleanly')
+    def picker(self):
+        self.open_picker()
+        while not (row:=self.search()):
+            if self.reloaded:
+                raise TimeoutError('Assembly '+self.asm+' is not listed after one reload. '+self.drawing+' has no views; do not repeat Save Bodies')
+            self.close_picker()
+            self.reload_source()
+            self.mark('catalog.reload',view=self.a.scope[2])
+            # A reload drops every open tab, so the first drawing cannot be reached again.
+            # It stays in the project without views.
+            self.drawing+='-2'
+            self.new_drawing()
+            self.open_picker()
+        if self.catalog_first:self.mark('catalog_ready',view=self.a.scope[2])
         self.send(c(row[0],800,guard='doc-element-content'))
         self.wait(lambda s:confirmable(s) and self.asm+' 主分支' in str(s['dialogs']),'Assembly reference')
         self.button('确定',850)
         self.wait(lambda s:all('工程图视图'+i in page(self.a) for i in '123'),'Three views',95)
-        if self.s['buttons']:self.button('关闭',600)
+        if self.s['buttons']:
+            self.button('关闭',200)
+            self.wait(lambda s:not s['buttons'],'Close three views',10)
         self.mark('views',assembly=self.asm)
     def jump(self,again=False):
         require(self.s['doc']==self.draw_id and not self.s['buttons'] and self.asm in page(self.a),'Wrong drawing')
         refs=self.rows('labels','工程图视图1')
         row=one([v for v in refs if v[5]=='工程图视图1' or v[4]=='工程图视图1'])
-        self.send(action('context',row[0],365,guard='工程图视图1'))
+        self.send(action('context',row[0],120,guard='工程图视图1'))
+        self.wait(lambda s:len(self.rows('actions','跳转装配'))==1,'Jump menu',5)
         k=one(self.rows('actions','跳转装配'))
         self.a.scope=None
         self.send(c(k[0],700,guard='跳转装配'))
@@ -243,6 +319,44 @@ class Trial:
         return self.point(365,110,delay=250)
     def pick(self,x,y):
         return self.send(self.point(x,y,'move',280),self.point(x,y,'pick',575))
+    def steady(self,seconds=5):
+        """Wait until two consecutive reads report the same canvas rectangle."""
+        stop=now()+seconds
+        old=canvas(self.s)[-1]
+        while now()<stop:
+            time.sleep(.15)
+            new=canvas(self.send())[-1]
+            if new==old:return
+            old=new
+        raise TimeoutError('Canvas is still resizing '+str(old))
+    def selected(self):
+        return [r for r in dialog(self.s,'CmdMate').splitlines() if '@' in r]
+    def choose(self,refs,index,candidates,view):
+        """Pick refs[index]. Retry misses only; stop on any other reference."""
+        before,want=refs[:index],refs[:index+1]
+        tries=[]
+        def note(stage):
+            self.mark(stage,want=refs[index],got=self.selected(),view=view,canvas=canvas(self.s)[-1],tries=tries)
+        for again in (False,True):
+            if again:
+                self.view(view)
+                self.steady()
+            for n,at in enumerate(candidates):
+                # A late reply to the previous pick may have arrived by now.
+                if self.selected()==before:
+                    self.pick(*at)
+                    # Give a slow reply time to land before trying another point.
+                    stop=now()+(4 if n+1==len(candidates) else 1.5)
+                    while self.selected()==before and now()<stop:
+                        time.sleep(.2)
+                        self.send()
+                    tries.append(dict(at=list(at),refit=again,got=self.selected()[index:]))
+                if self.selected()==want:return note('mate.picked')
+                if self.selected()!=before:
+                    note('mate.failed')
+                    raise ValueError('Unexpected reference '+str(self.selected()))
+        note('mate.failed')
+        raise TimeoutError('Pick '+refs[index])
     def pair(self):
         rows=self.a.send({'do':'assemblyInfo'})['instances']
         names=[r[4] for r in rows]
@@ -267,14 +381,19 @@ class Trial:
         require([v[2] for v in self.pair()]==['固定','欠定义'],'Check instance status')
         return p
     def finish_mate(self,name):
+        start=now()
         self.button('确定',720)
-        s=self.wait(lambda s:name in s['tail'] and (not s['buttons'] or '零件\n\n配合类型' in dialog(s,'CmdMate')),'Commit '+name)
+        # The server has taken about a minute to accept a mate. Only wait; never click again.
+        s=self.wait(lambda s:name in s['tail'] and (not s['buttons'] or '零件\n\n配合类型' in dialog(s,'CmdMate')),'Commit '+name,150)
+        self.mark('mate.committed',name=name,seconds=round(now()-start,2))
         if s['buttons']:self.button('关闭',400)
         self.wait(lambda s:not s['buttons'],'Close '+name)
     def mate(self,kind):
         flange,shaft=self.refs
         distance=kind=='距离'
-        self.view(1 if distance else 7)
+        view=1 if distance else 7
+        self.view(view)
+        self.steady()
         if '零件\n\n配合类型' not in dialog(self.s,'CmdMate'):
             self.send(self.bg(),c('#tool-item-CmdMate',585))
         opt=one([v for v in self.rows('panels',kind) if v[5]==kind and 'forbidden-list-item' in v[3]])
@@ -289,18 +408,10 @@ class Trial:
             candidates=[pos]
             if not distance and index==1:
                 candidates.extend([(78,-50),(82,-52),(74,-47),(89,-57),(80,-51)])
-            for candidate in candidates:
-                selected=[r for r in dialog(self.s,'CmdMate').splitlines() if '@' in r]
-                if selected==refs[:index+1]:break
-                require(selected==refs[:index],'Unexpected reference '+str(selected))
-                self.pick(*candidate)
-                if refs[index] in dialog(self.s,'CmdMate').splitlines():break
-                time.sleep(.26)
-                self.send()
-            self.wait(lambda s:refs[index] in dialog(s,'CmdMate').splitlines(),'Pick '+refs[index],4)
+            self.choose(refs,index,candidates,view)
             if distance and index==0:self.send(number(one(fields(self.s,'variableInputNumber')),13,490))
         s=self.wait(confirmable,'Mate preview')
-        require([r for r in dialog(s,'CmdMate').splitlines() if '@' in r]==refs,'Wrong geometry')
+        require(self.selected()==refs,'Wrong geometry')
         if distance:
             require(float(one(fields(s,'variableInputNumber'))[6])==13 and one(fields(s,'dialogCheckbox'))[6] is False,'Distance orientation')
         else:require(any(r[5]==kind and 'forbidden-item-selected' in r[3] for r in self.rows('panels',kind)),'Mate kind changed')
@@ -348,24 +459,30 @@ class Trial:
         require(all(abs(x-y)<=tol for x,y,tol in zip(values,[367001.328,58740.265,0,0,12.656],[.02,.02,.001,.001,.002])),'Check assembly orientation and dimensions '+str(values))
         self.mark('properties',volume_mm3=values[0],area_mm2=values[1],center_mm=values[2:])
         self.send(c('#buttonClose',410))
+        self.wait(lambda s:not s['buttons'],'Close mass',10)
+    def listed(self,name,cmd):
+        return name in dialog(self.s,cmd)
     def check(self,gap):
         cmd,label,expect=('CmdAssemblyCheckGap','间隙检查','间隙1-0.05mm') if gap else ('CmdCheckInterference','干涉检查','计算结果\n无干涉')
         pair=self.pair()
         self.send(c(label,500))
         self.wait(lambda s:dialog(s,cmd),'Open '+label)
-        ops=[c(r,335,guard=n) for r,n,_ in pair if n not in dialog(self.s,cmd)]
+        ops=[c(r,335,guard=n) for r,n,_ in pair if not self.listed(n,cmd)]
         if gap:ops.append(number(one(fields(self.s,'variableInputNumber')),.1,445))
-        s=self.send(*ops)
-        require(all(n in dialog(s,cmd) for n in self.refs) and (not gap or float(one(fields(s,'variableInputNumber'))[6])==.1),'Check both instances')
+        self.send(*ops)
+        s=self.wait(lambda s:all(self.listed(n,cmd) for n in self.refs),'Select both instances',6)
+        require((not gap or float(one(fields(s,'variableInputNumber'))[6])==.1),'Check both instances')
         self.button('计算',715)
         s=self.wait(lambda s:expect in dialog(s,cmd),label,42)
         self.mark('clearance' if gap else 'interference',result=dialog(s,cmd))
         self.button('关闭',415)
+        self.wait(lambda s:not dialog(s,cmd),'Close '+label,10)
     def verify(self):
         self.reopen()
-        self.mass()
-        self.check(False)
-        self.check(True)
+        with self.paced():
+            self.mass()
+            self.check(False)
+            self.check(True)
         self.send(c('装配',320,nth=0,guard='tab-item'))
         self.view(7)
         self.mark('verified',tree=self.validate_tree(),mapping=dict(zip(self.names,self.refs)))
@@ -378,7 +495,8 @@ class Trial:
         self.start_split()
         self.name_split()
         self.commit_split()
-        self.refresh_catalog()
+        if self.catalog_first:self.mark('catalog.deferred')
+        else:self.refresh_catalog()
         self.new_drawing()
         self.picker()
         self.jump()
@@ -397,7 +515,7 @@ class Trial:
             save_request=elapsed('save_requested'),assembly_seconds=round(elapsed('save_requested')-elapsed('pair_saved'),3),
             through_verification=elapsed('verified'),with_setup=round(now()-start,3),states=a.states.copy(),requests=a.jobs-off)
     
-def run_batch(record,folder,branches,pace=.32):
+def run_batch(record,folder,branches,pace=.32,catalog_first=False):
     folder=Path(folder)
     plan=native_plan(record)
     require(plan==native_plan(load(source)) and verify_plan(plan)==dict(disc=144,thickness=16,hub=76,reach=34,bore=42,pcd=112,bolt=12,qty=6),'Use the validated flange recording')
@@ -411,11 +529,11 @@ def run_batch(record,folder,branches,pace=.32):
             a.states={}
             a.folder=out=folder/str(b)
             out.mkdir()
-            t=Trial(a,out,b,plan)
+            t=Trial(a,out,b,plan,catalog_first)
             try:
                 results.append(t.execute())
-            except Exception as err:
-                t.mark('stopped',error=str(err)[:410])
+            except (Exception,KeyboardInterrupt) as err:
+                t.mark('stopped',error=(str(err) or type(err).__name__)[:410])
                 raise
             (folder/'summary.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf8')
             print('PASS',results[-1],flush=True)
@@ -428,7 +546,8 @@ if __name__=='__main__':
     p.add_argument('branches',type=int,nargs='+')
     p.add_argument('--pace',type=float,default=.32)
     p.add_argument('--calls',type=Path,default=source)
+    p.add_argument('--catalog-first',action='store_true',help='先查清单，查不到才重载并另建一张导航图')
     opt=p.parse_args()
-    rows=CADSkills.native_assembly(load(opt.calls),opt.folder,opt.branches,opt.pace)
+    rows=CADSkills.native_assembly(load(opt.calls),opt.folder,opt.branches,opt.pace,opt.catalog_first)
     print('FASTEST',min(rows,key=lambda row:row['through_verification']))
 

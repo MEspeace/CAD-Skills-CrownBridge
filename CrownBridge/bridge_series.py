@@ -27,7 +27,7 @@ class Background(Trace):
         except RuntimeError as err:
             if 'CAD disconnected' in str(err):raise Disconnected(LOSS) from err
             raise
-        require(s.get('version') in ('0.5.2','0.5.3') and s.get('instance'),'Reload CrownBridge 0.5.2 first')
+        require(s.get('version') in ('0.5.2','0.5.3','0.6.0','0.6.1') and s.get('instance'),'Reload CrownBridge first')
         if self.instance and s['instance']!=self.instance:raise Disconnected('Document was reloaded')
         self.instance=s['instance']
         self.ticks=s['frameTicks']

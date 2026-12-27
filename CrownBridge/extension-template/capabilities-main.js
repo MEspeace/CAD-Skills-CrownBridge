@@ -1,8 +1,8 @@
-// Main world, only for the one CAD document. No extension APIs, no dynamic code or network.
+// Main world, only for CAD documents embedded by Bell. No extension APIs, no dynamic code or network.
 (() => {
   'use strict'
   if (location.origin !== 'https://cad-aps2.crowncad.com' ||
-      !["/cad/workspace/p/__PROJECT__/d/__PART__", "/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__", "/cad/workspace/p/__PROJECT__/d/__DRAWING__"].includes(location.pathname) ||
+      !/^\/cad\/workspace\/p\/[0-9a-f]{24}\/d\/[0-9a-f]{24}$/.test(location.pathname) ||
       location.ancestorOrigins[0] !== 'https://v2.bell-lab.com') return
   const prefixes = ['CrownCAD','CrownCADScript','CrownCADSDK','CrownCADAPI','CrownCAD_API','crownCAD','crowncad','crownCADSDK','crowncadSDK','crownCADApi']
   const present = obj => obj !== null && ['object','function'].includes(typeof obj)

@@ -1,0 +1,5 @@
+{"schema":"cad-skills-ops/1","units":"mm","calls":[
+  {"op":"Start","args":[]},
+  {"op":"Gear","args":[{"teeth":24,"module_mm":3,"pressure_deg":20,"helix_deg":15,"hand":"left","width_mm":24}]},
+  {"op":"Round","args":["Passage","Bore",24,null,10,0,0,null,null]}
+]}

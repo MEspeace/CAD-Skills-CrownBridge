@@ -3,8 +3,10 @@ Never modifies the flange-only branch or creates an assembly mate."""
 from bench_native import *
 from fastlink import Session
 BRANCH='同轴试配-4190'
-REF=load(BASE.parent/'Flange/benchmark/run1.json')
-NODES=next(row['tree'] for row in REF['stages'] if row['stage']=='complete')
+def recorded_nodes():
+    # Local-only record of the original trial. Not in Git, so never read it on import.
+    ref=load(BASE.parent/'Flange/benchmark/run1.json')
+    return next(row['tree'] for row in ref['stages'] if row['stage']=='complete')
 def tools(a,group,*words):
     return a.send(dict(do='list',group=group,words=words))['rows']
 def page(a):return a.send(dict(do='page'))['page']
@@ -28,7 +30,7 @@ def check_branch(a):
     a.send(c(f,350,guard='fa-code-fork'))
     return a.send()
 def insert(a):
-    return insert_on_branch(a,check_branch(a),NODES)
+    return insert_on_branch(a,check_branch(a),recorded_nodes())
 
 def insert_on_branch(a,s,nodes):
     require(s['tree'][4:]==nodes and s['bodies']==1 and not s['buttons'],'只允许已验证的单体基准')
@@ -59,7 +61,7 @@ def insert_on_branch(a,s,nodes):
 
     return s
 
-def fit_test(a,x,editing=False,*,nodes=NODES,cylinder='圆柱体13',nominal=False):
+def fit_test(a,x,editing=False,*,nodes,cylinder='圆柱体13',nominal=False):
     def read_until(s,cond,label):
         for _ in range(150):
             if cond(s):return s

@@ -17,4 +17,7 @@ Flange/benchmark/
 work/
 *.exe
 *.dll
-
+Gear/work/
+# Written by make_gear_job.py. Windows ignores case here, so name the digits.
+Gear/job-[0-9]*.json
+Gear/gear-[0-9]*.calls.json

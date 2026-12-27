@@ -133,7 +133,7 @@ def combine(mode,base,tool):
 def replay(rows,apply=False):
     if apply:
         s=ready()
-        require(s['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3') and s['bodies']==0 and not s['features'],'提交只允许 0.4.0 的空文档')
+        require(s['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1') and s['bodies']==0 and not s['features'],'提交只允许 0.4.0 的空文档')
     for i,row in enumerate(rows):
         result=primitive(row,apply)
         if apply:

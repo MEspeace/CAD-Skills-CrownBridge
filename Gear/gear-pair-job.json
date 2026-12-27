@@ -1,0 +1,20 @@
+{
+  "schema": "cad-skills-assembly/1",
+  "units": "mm",
+  "parts": [
+    {"id": "gear-left", "name": "斜齿轮-左旋-7001", "calls": "Gear-Z24-left.calls.json",
+     "expect": {"bodies": 1, "volume_mm3": 92071.133, "area_mm2": 20690.746, "centroid_mm": [0, 0, 12]}},
+    {"id": "gear-right", "name": "斜齿轮-右旋-7001", "calls": "Gear-Z24-right.calls.json",
+     "expect": {"bodies": 1, "volume_mm3": 92071.914, "area_mm2": 20690.733, "centroid_mm": [0, 0, 12]}}
+  ],
+  "assembly": {
+    "name": "斜齿轮装配-7001",
+    "gear_pair": {"left": "gear-left", "right": "gear-right", "centre_mm": 74.73}
+  },
+  "checks": {
+    "interference": "none",
+    "clearance": {"threshold_mm": 0.2, "range_mm": [0.05, 0.07]},
+    "turn_test_deg": 5,
+    "reopen": true
+  }
+}
