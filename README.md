@@ -66,10 +66,10 @@ py -3.10 -X utf8 .\cad_skills.py plan ..\Flange\Flange-CN-M.calls.json
 
 连接成功时检查 `ok`、`mm` 和 `dialog`。待运行的源零件应显示 `ok: true`、`mm: true`、`dialog: false`，并且没有正在编辑的草图。原文档可以已有模型，脚本会从“起始”另建空分支。离线 `plan` 只能检查命令转换，不能证明网页装配已成功。
 
-开发者也可以按需执行以下离线单元测试，检查工序转换、保存回执处理和装配引用校验。这些测试不会打开 SOLIDWORKS 或连接贝尔。
+开发者也可以按需执行以下离线单元测试，检查工序转换、保存回执处理、装配引用校验、扩展配置和本机通信。这些测试不会打开 SOLIDWORKS 或连接贝尔。测试会短暂占用 18763 端口，请先结束其他 Bridge 命令。
 
 ```powershell
-py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces
+py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces test_offline
 ```
 
 ### 生成一套原生装配
@@ -144,6 +144,12 @@ py -3.10 -X utf8 .\build_flange.py "D:\CAD-Skills" ..\work\five-build ..\work\fl
 
 在结果目录查看 `source.json`（本批输入）、`<分支号>/progress.jsonl`（逐步记录）和 `summary.json`（已通过的轮次）。单件的 `result.json` 只覆盖法兰。**以日志中的 `verified` 和该轮 `PASS` 判断装配完成**。仅有 `save_requested` 不能证明装配已持久化。首轮中途停止时可能还没有 `summary.json`。
 
+用 [run_report.py](CrownBridge/run_report.py) 汇总一个或多个装配结果目录。它只读本地日志，列出每轮是否通过、最慢的三个步骤，以及中断时应先在贝尔核对的内容。日志只能说明本地最后确认到哪一步，云端状态以网页为准。
+
+```powershell
+py -3.10 -X utf8 .\run_report.py ..\Flange\benchmark
+```
+
 | 字段 | 含义，单位为秒 |
 | --- | --- |
 | `flange` / `flange_verified_saved` | 从开始建模到法兰树完成 / 单件校验并保存 |
@@ -170,6 +176,6 @@ py -3.10 -X utf8 .\build_flange.py "D:\CAD-Skills" ..\work\five-build ..\work\fl
 - **连接超时或端口占用**　确认只有一个本地 Bridge 进程，扩展和脚本来自同一配置目录。检查贝尔页面地址与框架中的项目、零件 ID。若有两个已加载的 CrownBridge 副本，只保留本次配置的副本。
 - **找不到版本历史、分支或画布**　确认源文档标题为 `testV2.`，切回零件页，等“起始”节点加载。遇到 `Branch already exists` 时先查原分支，另开一轮请换用新编号。
 - **名称退回“圆周阵列1”或“圆柱体1”**　检查日志的 `names.mode`。新版扩展支持 `semantic`，旧扩展可能使用 `native`。更新模板后要重新生成并加载扩展，单独刷新 CAD 页不会更新已加载的扩展代码。
-- **出现 `stopped`、连接中断或手动暂停**　先查该分支日志最后一条记录，再核对网页中的活动命令、版本历史、已生成文档和配合树。不要直接重复提交“保存实体”或“确定”。已生成的文档可能仍然存在，脚本不会自动删除。确认状态后再决定保留现场或用全新分支和结果目录重跑。
+- **出现 `stopped`、连接中断或手动暂停**　先运行 `run_report.py` 查看该分支最后确认的步骤，再核对网页中的活动命令、版本历史、已生成文档和配合树。不要直接重复提交“保存实体”或“确定”。已生成的文档可能仍然存在，脚本不会自动删除。确认状态后再决定保留现场或用全新分支和结果目录重跑。
 
 仓库只提供扩展模板、示例工序和核对基准。生成的扩展包含真实项目地址和本机密钥，运行结果也可能包含内部文档 ID，请将它们保留在本地。

@@ -1,5 +1,5 @@
 """Single-session transport for the installed Bell test content script (loopback only)."""
-import hmac,json,queue,uuid,threading,time
+import hmac,json,os,queue,uuid,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 
@@ -62,11 +62,15 @@ class Session:
                     try:self.reply(True)
                     except ConnectionError:pass
         class Server(ThreadingHTTPServer):
+            # SO_REUSEADDR on Windows lets a second script share the port and
+            # steal jobs. Elsewhere it only skips TIME_WAIT.
+            allow_reuse_address=os.name!='nt'
             def get_request(self):
                 c,a=super().get_request()
                 c.settimeout(3)
                 return c,a
-        self.server=Server(('127.0.0.1',18763),Handler)
+        try:self.server=Server(('127.0.0.1',18763),Handler)
+        except OSError as err:raise RuntimeError('端口 18763 无法监听，请先结束其他 Bridge 命令') from err
         self.thread=threading.Thread(target=self.server.serve_forever,args=(.05,),daemon=True)
         self.thread.start()
         return self

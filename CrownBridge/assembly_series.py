@@ -414,8 +414,8 @@ def run_batch(record,folder,branches,pace=.32):
             t=Trial(a,out,b,plan)
             try:
                 results.append(t.execute())
-            except Exception as err:
-                t.mark('stopped',error=str(err)[:410])
+            except (Exception,KeyboardInterrupt) as err:
+                t.mark('stopped',error=(str(err) or type(err).__name__)[:410])
                 raise
             (folder/'summary.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf8')
             print('PASS',results[-1],flush=True)
