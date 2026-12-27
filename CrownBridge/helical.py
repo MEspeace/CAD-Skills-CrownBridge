@@ -28,6 +28,13 @@ def gear(teeth,module_mm,pressure_deg,helix_deg,width_mm,bore_mm=0,steps=2000):
     return dict(pitch_diameter_mm=2*r,tip_diameter_mm=2*tip,root_diameter_mm=2*root,transverse_pressure_deg=math.degrees(at),
         first_tooth_deg=-math.degrees(math.pi/(2*teeth)+inv(at)),twist_deg=math.degrees(twist),volume_mm3=area*width_mm)
 
+def undercut(teeth,module_mm,pressure_deg,helix_deg):
+    """True when a usual cutter (tip 1.25 m, rounded by 0.3 m) would cut into the working flank."""
+    g=gear(teeth,module_mm,pressure_deg,helix_deg,1)
+    an,at=math.radians(pressure_deg),math.radians(g['transverse_pressure_deg'])
+    base=g['pitch_diameter_mm']/2*math.cos(at)
+    return math.tan(at)<=module_mm*(.95+.3*math.sin(an))/(base*math.sin(at))
+
 def bell_volume(teeth,module_mm,pressure_deg,helix_deg,width_mm,bore_mm=0):
     """Volume of the part that Bell makes, which is less than that of a true helical gear.
 

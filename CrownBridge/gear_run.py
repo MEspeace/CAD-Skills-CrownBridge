@@ -3,13 +3,12 @@
 Direct:            py -3.10 -X utf8 -B -u gear_run.py 7001 --teeth 24 --module 3 --helix 15 --width 24 --bore 24
 SolidWorks first:  the same with --via solidworks
 
-SolidWorks first builds the pair locally, mates it, turns it and looks for interference. Only when all
+The direct way needs neither CAD-Skills nor SolidWorks. SolidWorks first builds the pair locally, mates it, turns it and looks for interference. Only when all
 of that passes do the same gears and the same centre distance go to Bell. Bell checks its own result
 again either way, because its gear command makes a slightly different tooth root and helix.
 Continue a stopped Bell part with --resume."""
-import argparse,re,subprocess,sys
+import argparse,json,re,subprocess
 from pathlib import Path
-import helical
 from crown import require
 from make_gear_job import centre_for,make
 
@@ -62,8 +61,10 @@ def prepare(number,gear,bore,via,out,folder=None,solidworks=None,say=print):
     centre=centre_for(gear)
     work=out/'work'/number
     require(not work.exists() and not (out/f'job-{number}.json').exists(),'编号已用过，请换一个 '+number)
-    exe=program(gear_folder(folder),solidworks)
-    if via=='solidworks':session_free()
+    exe=None
+    if via=='solidworks':
+        exe=program(gear_folder(folder),solidworks)
+        session_free()
     work.mkdir(parents=True)
     fields=dict(gear,bore_mm=bore)
     if via=='solidworks':
@@ -72,12 +73,18 @@ def prepare(number,gear,bore,via,out,folder=None,solidworks=None,say=print):
         say(f"SolidWorks 通过：驱动转动 {done['turned']} 次、{done['positions']} 个啮合位置都无干涉，对照检查能查出干涉",flush=True)
         found=work/'pair'
     else:
-        for hand in ('left','right'):native(exe,work,'record-'+hand,'helical-record',dict(fields,hand=hand),60)
+        for hand in ('left','right'):(work/f'direct-{hand}.calls.json').write_text(record(gear,bore,hand),encoding='utf8')
         found=work
     records=[one_file(found,f'*-{hand}.calls.json') for hand in('left','right')]
     job=make(*records,number,out,centre)
     say(f'贝尔任务 {job.name}：中心距 {centre:.2f} mm',flush=True)
     return job
+
+def record(gear,bore,hand):
+    """The same operations that CAD-Skills writes for this gear."""
+    calls=[dict(op='Start',args=[]),dict(op='Gear',args=[dict(teeth=gear['teeth'],module_mm=gear['module_mm'],pressure_deg=gear['pressure_deg'],helix_deg=gear['helix_deg'],hand=hand,width_mm=gear['width_mm'])]),
+        dict(op='Round',args=['Passage','Bore',bore,None,10,0,0,None,None])]
+    return json.dumps(dict(schema='cad-skills-ops/1',units='mm',calls=calls),ensure_ascii=False)
 
 def one_file(folder,pattern):
     f=list(folder.rglob(pattern))

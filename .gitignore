@@ -18,5 +18,6 @@ work/
 *.exe
 *.dll
 Gear/work/
-Gear/job-*.json
-Gear/gear-*.calls.json
+# Written by make_gear_job.py. Windows ignores case here, so name the digits.
+Gear/job-[0-9]*.json
+Gear/gear-[0-9]*.calls.json

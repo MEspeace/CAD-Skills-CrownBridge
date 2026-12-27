@@ -16,9 +16,10 @@ class Fresh(unittest.TestCase):
         self.app=self.root/'CrownBridge'
         shutil.copytree(HERE,self.app,ignore=shutil.ignore_patterns('extension','__pycache__'))
         shutil.copytree(HERE.parent/'Flange',self.root/'Flange',ignore=shutil.ignore_patterns('benchmark'))
+        shutil.copytree(HERE.parent/'Gear',self.root/'Gear',ignore=shutil.ignore_patterns('work'))
     def configure(self,ids=IDS):
         with patch.object(configure,'__file__',str(self.app/'configure.py')),patch('builtins.input',side_effect=ids),patch('builtins.print'):
-            configure.main()
+            configure.main(['--old-flow'] if ids else [])
         return self.app/'extension'
     def test_every_module_imports_in_a_new_clone(self):
         for f in sorted(self.app.glob('*.py')):
@@ -33,7 +34,19 @@ class Fresh(unittest.TestCase):
             self.assertEqual(len(script['matches']),1)
             for js in script['js']:self.assertTrue((ext/js).is_file(),js)
         self.assertEqual(json.loads((ext/'target.json').read_text())['document'],IDS[2])
-        with self.assertRaises(FileExistsError):self.configure()
+        key=(ext/'key.js').read_bytes()
+        self.configure([IDS[0],IDS[1],'c'*24])   # other IDs, same key
+        self.assertEqual((json.loads((ext/'target.json').read_text())['document'],(ext/'key.js').read_bytes()),('c'*24,key))
+    def test_configure_without_ids(self):
+        ext=self.configure(())
+        self.assertFalse((ext/'target.json').exists())
+        key=(ext/'key.js').read_bytes()
+        self.assertRegex(key,rb'^const KEY="[0-9a-f]{64}"$')
+        for f in ext.iterdir():self.assertNotRegex(f.read_text(encoding='utf8'),'__(MODEL|PROJECT|PART|ASSEMBLY|DRAWING)__',f.name)
+        with self.assertRaises(SystemExit):self.configure(())
+        (ext/'pages.js').unlink()
+        with patch('builtins.print'):configure.update(self.app)
+        self.assertEqual(((ext/'key.js').read_bytes(),(ext/'pages.js').is_file(),(ext/'target.json').exists()),(key,True,False))
     def test_configure_rejects_links(self):
         with self.assertRaises(SystemExit):self.configure(['https://x/1',*IDS[1:]])
         self.assertFalse((self.app/'extension').exists())

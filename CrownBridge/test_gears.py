@@ -60,6 +60,9 @@ class Jobs(unittest.TestCase):
         for v in (74.54,74.5,75.2,74.735):self.refuse('中心距',lambda j,v=v:j['assembly']['gear_pair'].update(centre_mm=v))
     def test_turn_test_must_not_hide_a_standing_gear(self):
         for v in (15,30,1):self.refuse('整齿',lambda j,v=v:j['checks'].update(turn_test_deg=v))
+    def test_undercut(self):
+        self.assertEqual([z for z in range(12,30) if not helical.undercut(z,3,20,15)][0],17)   # as CAD-Skills refuses
+        self.refuse('根切',left=dict(teeth=14),right=dict(teeth=14))
     def test_wrong_volume(self):
         self.refuse('理论体积',lambda j:j['parts'][0]['expect'].update(volume_mm3=93000))
 

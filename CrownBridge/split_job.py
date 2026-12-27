@@ -30,6 +30,7 @@ def gear_recipe(calls,expect):
     g=only(calls[1]['args'][0],('teeth','module_mm','pressure_deg','helix_deg','hand','width_mm'),(),'Gear')
     require(g['hand'] in ('left','right') and isinstance(g['teeth'],int) and 12<=g['teeth']<=200,'齿轮旋向或齿数不支持')
     require(g['module_mm'] in MODULES and g['pressure_deg']==20 and 0<number(g['helix_deg'],True)<=30 and 0<number(g['width_mm'],True)<=200,'齿轮参数超出已支持的范围')
+    require(not helical.undercut(g['teeth'],g['module_mm'],g['pressure_deg'],g['helix_deg']),'齿数太少，齿根会被切到（根切），请增加齿数')
     _,_,bore,_,_,cond,offset,_,_=calls[2]['args']
     require(cond==0 and offset==0,'中心孔须在原点')
     size={k:g[k] for k in('teeth','module_mm','pressure_deg','helix_deg','width_mm')}

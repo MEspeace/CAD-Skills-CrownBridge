@@ -35,8 +35,12 @@ class Ways(unittest.TestCase):
         self.out=Path(d.name)
     def test_direct(self):
         j=load_job(self.go('bell'))
-        self.assertEqual([c[0] for c in self.calls],['helical-record']*2)
+        self.assertEqual(self.calls,[])   # no CAD-Skills and no SolidWorks
         self.assertEqual(j['mates'][5]['value'],76.85)
+    def test_record_equals_the_one_from_cad_skills(self):
+        for hand in ('left','right'):
+            sample=json.loads((Path(gear_run.__file__).parent.parent/'Gear'/f'Gear-Z24-{hand}.calls.json').read_text(encoding='utf8'))
+            self.assertEqual(json.loads(gear_run.record(dict(teeth=24,module_mm=3,pressure_deg=20,helix_deg=15,width_mm=24),24,hand)),sample)
     def test_solidworks_uses_the_same_centre_distance(self):
         j=load_job(self.go('solidworks'))
         self.assertEqual([c[0] for c in self.calls],['helical-pair'])
