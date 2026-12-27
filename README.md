@@ -69,7 +69,7 @@ py -3.10 -X utf8 .\cad_skills.py plan ..\Flange\Flange-CN-M.calls.json
 开发者也可以按需执行以下离线单元测试，检查工序转换、保存回执处理、装配引用校验、扩展配置和本机通信。这些测试不会打开 SOLIDWORKS 或连接贝尔。测试会短暂占用 18763 端口，请先结束其他 Bridge 命令。
 
 ```powershell
-py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces test_offline
+py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces test_offline test_picks
 ```
 
 ### 生成一套原生装配

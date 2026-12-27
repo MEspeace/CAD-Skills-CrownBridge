@@ -28,23 +28,39 @@ class Link(Background):
         raise TimeoutError('Branch list not ready')
 
 class SourceRun(Timed):
+    def axis_empty(self):
+        return '轴\n角度' in dialog(self.s,'CmdCircularPattern') and not confirmable(self.s)
+    def reselect_axis(self):
+        """Retry only while the axis field is empty. Never replace a selection."""
+        a=self.con
+        old=a.phase
+        a.phase='prepare'
+        tries=[]
+        try:
+            # The first offset is the verified one; the others stay close to it.
+            for dx,dy in [(-42,-9),(-38,-11),(-45,-6)]:
+                if not self.axis_empty():break
+                self.viewport()
+                self.call(action('keys',self.ref,920,key='7',ctrl=True),c(self.fit_id(),800,guard='ZoomToFit'))
+                self.call()
+                if not self.axis_empty():break
+                self.viewport()
+                x,y=self.x+dx*self.z,self.y+dy*self.z
+                self.call(c('轴',300),self.op('move',x,y,280),self.op('pick',x,y,520))
+                stop=now()+1.5
+                while self.axis_empty() and now()<stop:
+                    time.sleep(.2)
+                    self.call()
+                tries.append(dict(at=[dx,dy],empty=self.axis_empty()))
+        finally:a.phase=old
+        if tries:self.emit('axis.reselected',canvas=canvas(self.s)[-1],tries=tries)
     def wait(self,pred,label,timeout=12):
         if label=='Waiting for array axis' and not pred(self.s):
             time.sleep(.45)
             self.call()
-            if '轴\n角度' in dialog(self.s,'CmdCircularPattern') and not confirmable(self.s):
-                self.viewport()
-                a=self.con
-                old=a.phase
-                a.phase='prepare'
-                try:
-                    self.call(action('keys',self.ref,920,key='7',ctrl=True),c(self.fit_id(),800,guard='ZoomToFit'))
-                    self.call()
-                    if '轴\n角度' in dialog(self.s,'CmdCircularPattern'):
-                        self.call(c('轴',300),self.op('move',self.x-42*self.z,self.y-9*self.z,280),
-                            self.op('pick',self.x-42*self.z,self.y-9*self.z,520))
-                        self.emit('axis.reselected')
-                finally:a.phase=old
+            self.reselect_axis()
+            found=re.search(r'轴\n([^\n]+的(?:面|边线)\[\d+\])',dialog(self.s,'CmdCircularPattern'))
+            require(not found or re.match(r'拉伸切除\d+的',found[1]),'Wrong array axis '+(found[1] if found else ''))
         return super().wait(pred,label,timeout)
     def history_check(self,expected,*,after_reload=False):
         # This pipeline creates one cylinder and never edits its radius for test cuts.
@@ -243,6 +259,44 @@ class Trial:
         return self.point(365,110,delay=250)
     def pick(self,x,y):
         return self.send(self.point(x,y,'move',280),self.point(x,y,'pick',575))
+    def steady(self,seconds=5):
+        """Wait until two consecutive reads report the same canvas rectangle."""
+        stop=now()+seconds
+        old=canvas(self.s)[-1]
+        while now()<stop:
+            time.sleep(.15)
+            new=canvas(self.send())[-1]
+            if new==old:return
+            old=new
+        raise TimeoutError('Canvas is still resizing '+str(old))
+    def selected(self):
+        return [r for r in dialog(self.s,'CmdMate').splitlines() if '@' in r]
+    def choose(self,refs,index,candidates,view):
+        """Pick refs[index]. Retry misses only; stop on any other reference."""
+        before,want=refs[:index],refs[:index+1]
+        tries=[]
+        def note(stage):
+            self.mark(stage,want=refs[index],got=self.selected(),view=view,canvas=canvas(self.s)[-1],tries=tries)
+        for again in (False,True):
+            if again:
+                self.view(view)
+                self.steady()
+            for n,at in enumerate(candidates):
+                # A late reply to the previous pick may have arrived by now.
+                if self.selected()==before:
+                    self.pick(*at)
+                    # Give a slow reply time to land before trying another point.
+                    stop=now()+(4 if n+1==len(candidates) else 1.5)
+                    while self.selected()==before and now()<stop:
+                        time.sleep(.2)
+                        self.send()
+                    tries.append(dict(at=list(at),refit=again,got=self.selected()[index:]))
+                if self.selected()==want:return note('mate.picked')
+                if self.selected()!=before:
+                    note('mate.failed')
+                    raise ValueError('Unexpected reference '+str(self.selected()))
+        note('mate.failed')
+        raise TimeoutError('Pick '+refs[index])
     def pair(self):
         rows=self.a.send({'do':'assemblyInfo'})['instances']
         names=[r[4] for r in rows]
@@ -274,7 +328,9 @@ class Trial:
     def mate(self,kind):
         flange,shaft=self.refs
         distance=kind=='距离'
-        self.view(1 if distance else 7)
+        view=1 if distance else 7
+        self.view(view)
+        self.steady()
         if '零件\n\n配合类型' not in dialog(self.s,'CmdMate'):
             self.send(self.bg(),c('#tool-item-CmdMate',585))
         opt=one([v for v in self.rows('panels',kind) if v[5]==kind and 'forbidden-list-item' in v[3]])
@@ -289,18 +345,10 @@ class Trial:
             candidates=[pos]
             if not distance and index==1:
                 candidates.extend([(78,-50),(82,-52),(74,-47),(89,-57),(80,-51)])
-            for candidate in candidates:
-                selected=[r for r in dialog(self.s,'CmdMate').splitlines() if '@' in r]
-                if selected==refs[:index+1]:break
-                require(selected==refs[:index],'Unexpected reference '+str(selected))
-                self.pick(*candidate)
-                if refs[index] in dialog(self.s,'CmdMate').splitlines():break
-                time.sleep(.26)
-                self.send()
-            self.wait(lambda s:refs[index] in dialog(s,'CmdMate').splitlines(),'Pick '+refs[index],4)
+            self.choose(refs,index,candidates,view)
             if distance and index==0:self.send(number(one(fields(self.s,'variableInputNumber')),13,490))
         s=self.wait(confirmable,'Mate preview')
-        require([r for r in dialog(s,'CmdMate').splitlines() if '@' in r]==refs,'Wrong geometry')
+        require(self.selected()==refs,'Wrong geometry')
         if distance:
             require(float(one(fields(s,'variableInputNumber'))[6])==13 and one(fields(s,'dialogCheckbox'))[6] is False,'Distance orientation')
         else:require(any(r[5]==kind and 'forbidden-item-selected' in r[3] for r in self.rows('panels',kind)),'Mate kind changed')
