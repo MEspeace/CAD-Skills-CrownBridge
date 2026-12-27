@@ -1,0 +1,434 @@
+"""Replay a CAD-Skills flange, save named parts and build native Bell mates."""
+from bridge_series import Background,Timed,Session,Disconnected,now,require,tools,inspect,one,canvas,surface,page,dialog,fields,confirmable,action,c,number,native_tree
+from native_flange import source,load,native_plan,verify_plan
+from bell_fit import insert_on_branch, fork
+from pathlib import Path
+import re,time,json,argparse
+
+def configured_document():
+    settings=Path(__file__).resolve().parent/'extension'/'target.json'
+    if settings.is_file():
+        return json.loads(settings.read_text(encoding='utf8'))['document']
+    return None
+
+TEST=configured_document()
+
+class Link(Background):
+    def __init__(self,out,pace):
+        super().__init__(out,pace)
+        self.hidden=False
+
+    def history(self):
+        if '版本和历史：' not in page(self):self.send(c(fork(self),390,guard='fa-code-fork'))
+        end=now()+125
+        while now()<end:
+            p=page(self)
+            if '版本和历史：testV2.' in p and '起始\n' in p and 'Loading...' not in p and tools(self,'labels','version-node active-node'):return p
+            time.sleep(.36)
+        raise TimeoutError('Branch list not ready')
+
+class SourceRun(Timed):
+    def wait(self,pred,label,timeout=12):
+        if label=='Waiting for array axis' and not pred(self.s):
+            time.sleep(.45)
+            self.call()
+            if '轴\n角度' in dialog(self.s,'CmdCircularPattern') and not confirmable(self.s):
+                self.viewport()
+                a=self.con
+                old=a.phase
+                a.phase='prepare'
+                try:
+                    self.call(action('keys',self.ref,920,key='7',ctrl=True),c(self.fit_id(),800,guard='ZoomToFit'))
+                    self.call()
+                    if '轴\n角度' in dialog(self.s,'CmdCircularPattern'):
+                        self.call(c('轴',300),self.op('move',self.x-42*self.z,self.y-9*self.z,280),
+                            self.op('pick',self.x-42*self.z,self.y-9*self.z,520))
+                        self.emit('axis.reselected')
+                finally:a.phase=old
+        return super().wait(pred,label,timeout)
+    def history_check(self,expected,*,after_reload=False):
+        # This pipeline creates one cylinder and never edits its radius for test cuts.
+        if len(expected)==10:
+            require(expected[-1].startswith('圆柱体') and self.s['tree'][4:]==expected and self.s['bodies']==2,'Unexpected pair')
+            after_reload=True
+        return super().history_check(expected,after_reload=after_reload)
+
+class Trial:
+    def __init__(self,a,out,branch,plan):
+        self.a=a
+        self.r=SourceRun(a,out)
+        self.r.plan=plan
+        self.id=branch
+        self.asm='法兰装配-'+str(branch)
+        self.drawing='视图-'+str(branch)
+        self.names=['法兰-D144-'+str(branch),'圆柱-D41.9-'+str(branch)]
+        self.s=None
+    def mark(self,stage,**kw):
+        self.r.emit(stage,branch=self.id,**kw)
+        return self.r.stages[-1]['elapsed']
+    def send(self,*ops):
+        self.s=self.a.send(*ops)
+        return self.s
+    def rows(self,group,*words):
+        return tools(self.a,group,*words)
+    def wait(self,pred,label,seconds=30):
+        t=now()
+        while not pred(self.s):
+            if now()-t>seconds:raise TimeoutError(label+' '+self.s['tail'][-230:])
+            time.sleep(.17 if now()-t<3 else .42)
+            self.send()
+        return self.s
+    def button(self,title,delay=400):
+        ref=one([b[0] for b in self.s['buttons'] if b[1]==title and not b[2]])
+        return self.send(c(ref,delay,guard=title))
+    def model(self):
+        a,r=self.a,self.r
+        a.prepare(self.id)
+        s=r.initial()
+        require(s['doc']==TEST and native_tree(s,0) and s['bodies']==0,'Need a new empty test branch')
+        self.mark('bound',scope=a.scope[2])
+        r.run()
+        r.check_save()
+        a.phase='fit'
+        t=now()
+        s=insert_on_branch(a,r.call(),r.s['tree'][4:])
+        r.s=s
+        self.mark('cylinder',seconds=round(now()-t,3),tree=s['tree'][4:],bodies=s['bodies'])
+        r.persist()
+        a.phase='prepare'
+        self.send()
+        self.mark('pair_saved')
+    def start_split(self):
+        a=self.a
+        require(self.s['doc']==TEST and self.s['bodies']==2 and not self.s['buttons'],'Need complete source')
+        header=one([r for r in self.rows('labels','entity-title') if r[3]=='entity-title' and any(v[5]=='实体: 2' for v in inspect(a,r[0],[])['children'])])
+        self.send(action('context',header[0],360,guard='entity-title'),c('保存实体',800))
+        self.wait(lambda s:'自动命名' in dialog(s,'CmdSaveEntity') and '暂无数据' not in dialog(s,'CmdSaveEntity'),'entity list')
+    def name_split(self):
+        s=self.button('自动命名',440)
+        defaults=[v[5] for v in self.rows('panels','span-text') if v[3]=='span-text']
+        require(len(defaults)==2 and defaults[0].startswith('圆周阵列') and defaults[1].startswith('圆柱体'),'Entity order changed')
+        mode='native'
+        if s.get('commitBodyName'):
+            for old,name in zip(defaults,self.names):
+                cell=one([r for r in self.rows('panels',old) if r[3]=='span-text' and r[5]==old])
+                s=self.send(action('double',cell[0],230,guard=old))
+                f=one([r for r in s['fields'] if 'input-text' in r[3] and r[6]==old])
+                self.send(action('cadName',f[0],280,guard='input-text',value=name))
+                self.wait(lambda s:name in dialog(s,'CmdSaveEntity'),'Name edit did not commit',4)
+            mode='semantic'
+        s=self.send(action('cadName',one(fields(self.s,'dialogInputText'))[0],400,guard='dialogInputText',value=self.asm))
+        label=one([r for r in self.rows('panels','生成装配文档') if r[1]=='LABEL'])
+        require('is-checked' in label[3] and all(f[6] is True for f in s['fields'][:2]) and
+                'GB_装配' in dialog(s,'CmdSaveEntity') and one(fields(s,'dialogInputText'))[6]==self.asm and confirmable(s),'Save settings')
+        names=[v[5] for v in self.rows('panels','span-text') if v[3]=='span-text']
+        require(names==(self.names if mode=='semantic' else defaults),'Name readback')
+        self.semantic=mode=='semantic'
+        self.mark('names',mode=mode,labels=self.names,table=names,assembly=self.asm)
+    def commit_split(self):
+        self.button('确定',840)
+        s=self.wait(lambda s:not s['buttons'] and not dialog(s,'CmdSaveEntity') and '实体保存中' not in s['tail'],'Save Bodies',115)
+        require(s['bodies']==2 and not re.search('失败|已存在|覆盖',s['tail']),'Save Bodies failure')
+        self.mark('parts',receipt=s['tail'][-130:])
+    def change(self,pred,label,seconds=145):
+        self.a.scope=None
+        end=now()+seconds
+        while now()<end:
+            try:
+                s=self.send()
+                if (s['canvas'] and canvas(s)[-1][2]>=900 and not re.search('正在加载|正在构建场景|打开模型',s['tail']) and pred(s)):
+                    self.a.scope=surface(self.a,s)
+                    return s
+            except RuntimeError as e:
+                if '等待模型就绪' not in str(e):raise
+            time.sleep(.43)
+        raise TimeoutError(label+' '+self.s['tail'][-170:])
+    def home(self):
+        a=self.a
+        a.phase='prepare'
+        s=self.change(lambda s:True,'Bridge ready')
+        require(not s['buttons'] and '正在草图' not in s['tail'],'Active command')
+        if s['doc']==TEST:return
+        tab=[r for r in self.rows('labels','tab-'+TEST) if r[2]=='tab-'+TEST]
+        a.scope=None
+        if tab:
+            self.send(c(one(tab)[0],600,guard='tab-'+TEST))
+        else:
+            require(a.call(action='openKnown',allowVisible=True,instance=s['instance'],target='test')['opening']=='test','Route refused')
+            a.instance=None
+            time.sleep(1.6)
+        self.change(lambda s:s['doc']==TEST and s['bodies']>=0,'Test part')
+    def refresh_catalog(self):
+        s=self.send()
+        require(not s['buttons'] and '正在草图' not in s['tail'],'Close commands first')
+        old=s['instance']
+        require(self.a.call(action='openKnown',allowVisible=True,instance=old,target='test')['opening']=='test','Catalog refresh refused')
+        self.a.scope=None
+        self.a.instance=None
+        time.sleep(1.7)
+        self.change(lambda s:s['instance']!=old and s['doc']==TEST and s['bodies']==2,'Refresh assembly list',195)
+        self.mark('catalog_ready',view=self.a.scope[2])
+    def new_drawing(self):
+        self.a.scope=None
+        s=self.send(dict(do='documents'))
+        self.wait(lambda s:'新建文档' in str(s['dialogs']),'New document')
+        self.send(c('零件',320))
+        k=one([v for v in self.rows('labels','工程图') if v[5]=='工程图' and not v[3] and v[1]=='SPAN'])
+        self.send(c(k[0],780,guard='工程图'))
+        s=self.wait(lambda s:'GB_A0' in str(s['dialogs']),'Drawing template')
+        f=one([v for v in s['fields'] if v[3]=='form-control' and v[6].startswith('工程图')])
+        s=self.send(action('cadName',f[0],370,value=self.drawing,guard='form-control'))
+        require(any(f[6]==self.drawing for f in s['fields']) and s['fields'][-1][6] is False,'Drawing name or open mode')
+        self.button('创建',750)
+        s=self.change(lambda s:s['doc']!=TEST and '图纸1' in page(self.a) and self.drawing in page(self.a),'Open drawing')
+        self.draw_id=s['doc']
+        self.mark('drawing',doc=s['doc'],name=self.drawing)
+    def picker(self):
+        rows=self.rows('tools','DrawingStandardThreeViews')
+        if not rows:
+            base=one([v for v in self.rows('tools','DrawingModelView') if v[2].startswith('tool-item-')])
+            arrow=inspect(self.a,base[0],[-1,1])['chain'][0]
+            self.send(c(arrow[0],310,guard='dropdown-btn'))
+            self.send(c('标准三视图',650))
+        else:
+            self.send(c(one(rows)[0],650,guard='DrawingStandardThreeViews'))
+        if '当前项目' not in str(self.s['dialogs']) and any(b[1]=='浏览' for b in self.s['buttons']):self.button('浏览')
+        self.wait(lambda s:'当前项目' in str(s['dialogs']),'Project picker')
+        k=one([q for q in self.rows('panels','装配') if q[5]=='装配' and q[2].startswith('dialogTabSpan')])
+        if 'active-tab' not in k[3]:self.send(c(k[0],650,guard='装配'))
+        f=one(fields(self.s,'dialogInputSearch'))
+        self.send(action('documentSearch',f[0],1010,value=self.asm,guard='dialogInputSearch'))
+        def found(s):
+            return one(fields(s,'dialogInputSearch'))[6]==self.asm and len([v for v in self.rows('panels',self.asm) if v[1]=='SPAN' and v[4]==self.asm])==1
+        self.wait(found,'Assembly search '+self.asm,12)
+        row=one(self.rows('panels','doc-element-content'))
+        self.send(c(row[0],800,guard='doc-element-content'))
+        self.wait(lambda s:confirmable(s) and self.asm+' 主分支' in str(s['dialogs']),'Assembly reference')
+        self.button('确定',850)
+        self.wait(lambda s:all('工程图视图'+i in page(self.a) for i in '123'),'Three views',95)
+        if self.s['buttons']:self.button('关闭',600)
+        self.mark('views',assembly=self.asm)
+    def jump(self,again=False):
+        require(self.s['doc']==self.draw_id and not self.s['buttons'] and self.asm in page(self.a),'Wrong drawing')
+        refs=self.rows('labels','工程图视图1')
+        row=one([v for v in refs if v[5]=='工程图视图1' or v[4]=='工程图视图1'])
+        self.send(action('context',row[0],365,guard='工程图视图1'))
+        k=one(self.rows('actions','跳转装配'))
+        self.a.scope=None
+        self.send(c(k[0],700,guard='跳转装配'))
+        s=self.change(lambda s:s['doc'] not in (TEST,self.draw_id) and '实例(2)' in s['tail'] and '\n'+self.asm+'\n前视基准面' in page(self.a),'Open '+self.asm)
+        if again:require(s['doc']==self.asm_id,'Different assembly')
+        else:
+            self.asm_id=s['doc']
+            require('距离1' not in s['tail'] and '同轴心1' not in s['tail'],'Already assembled')
+        self.view(1)
+        self.pick(22,-15)
+        self.wait(lambda s:len(self.a.send({'do':'assemblyInfo'})['instances'])==2,'Two visible components')
+        pair=self.pair()
+        self.send(self.bg())
+        names=[r[1] for r in pair]
+        if again:require(names==self.refs,'Assembly references changed')
+        self.refs=names
+        self.mark('reopened' if again else 'opened',doc=self.asm_id,instances=pair)
+    def view(self,n):
+        ref=canvas(self.s)[0]
+        fit=one([v[0] for v in self.rows('view','ZoomToFit') if v[2]=='tool-item-ZoomToFit'])
+        self.send(action('keys',ref,880,key=str(n),ctrl=True),c(fit,800,guard='ZoomToFit'))
+    def point(self,x,y,op='pick',delay=420):
+        cv=canvas(self.s)
+        w,h=cv[-1][-2:]
+        require(w>=900 and h>=360 and w>1.5*h,'Viewport')
+        return action(op,cv[0],delay,x=int(w/2)+round(x*h/568),y=int(h/2)+round(y*h/568))
+    def bg(self):
+        return self.point(365,110,delay=250)
+    def pick(self,x,y):
+        return self.send(self.point(x,y,'move',280),self.point(x,y,'pick',575))
+    def pair(self):
+        rows=self.a.send({'do':'assemblyInfo'})['instances']
+        names=[r[4] for r in rows]
+        if self.semantic:require(names==[n+'<1>' for n in self.names],'Unexpected document names: '+str(names))
+        else:require(len(rows)==2 and all(re.fullmatch(r+ r'\d+(?:\(\d+\))?<1>',n) for r,n in zip(('圆周阵列','圆柱体'),names)),'Unrecognized automatic names: '+str(names))
+        if hasattr(self,'refs'):require(names==self.refs,'Instance reference changed')
+        return [(r[0],r[4],one([v[4] for v in inspect(self.a,r[0],[-1])['children'] if 'instance-status' in v[3]])) for r in rows]
+    def fix(self):
+        pair=self.pair()
+        require(all(p[2]=='欠定义' for p in pair),'Not two floating parts')
+        ref,name,_=pair[0]
+        self.send(c(ref,300,guard=name),action('context',ref,390,guard=name))
+        k=one([v for v in self.rows('actions','固定') if v[5]=='固定'])
+        self.send(c(k[0],520,guard='固定'))
+        self.wait(lambda s:[p[2] for p in self.pair()]==['固定','欠定义'],'Fix only flange')
+        self.mark('fixed',name=name)
+    def validate_tree(self):
+        p=self.s['tail'].split('特征')[0]
+        require(not self.s['buttons'] and self.s['doc']==self.asm_id and '实例(2)' in p,'Assembly scope')
+        for name in ('距离1','同轴心1'):
+            require(p.count(name)==1 and set(p.split(name+'\n')[-1].splitlines()[0].strip('[]').split('，'))==set(self.refs),'Mate endpoints '+name)
+        require([v[2] for v in self.pair()]==['固定','欠定义'],'Check instance status')
+        return p
+    def finish_mate(self,name):
+        self.button('确定',720)
+        s=self.wait(lambda s:name in s['tail'] and (not s['buttons'] or '零件\n\n配合类型' in dialog(s,'CmdMate')),'Commit '+name)
+        if s['buttons']:self.button('关闭',400)
+        self.wait(lambda s:not s['buttons'],'Close '+name)
+    def mate(self,kind):
+        flange,shaft=self.refs
+        distance=kind=='距离'
+        self.view(1 if distance else 7)
+        if '零件\n\n配合类型' not in dialog(self.s,'CmdMate'):
+            self.send(self.bg(),c('#tool-item-CmdMate',585))
+        opt=one([v for v in self.rows('panels',kind) if v[5]==kind and 'forbidden-list-item' in v[3]])
+        self.send(c(opt[0],385,guard=kind))
+        if distance:
+            refs=['基体零件1的面[0]@'+shaft,'基体零件1的面[0]@'+flange]
+            xy=[(22,-15),(85,-15)]
+        else:
+            refs=['基体零件1的面[1]@'+flange,'基体零件1的边线[0]@'+shaft]
+            xy=[(-55,41),(86,-55)]
+        for index,pos in enumerate(xy):
+            candidates=[pos]
+            if not distance and index==1:
+                candidates.extend([(78,-50),(82,-52),(74,-47),(89,-57),(80,-51)])
+            for candidate in candidates:
+                selected=[r for r in dialog(self.s,'CmdMate').splitlines() if '@' in r]
+                if selected==refs[:index+1]:break
+                require(selected==refs[:index],'Unexpected reference '+str(selected))
+                self.pick(*candidate)
+                if refs[index] in dialog(self.s,'CmdMate').splitlines():break
+                time.sleep(.26)
+                self.send()
+            self.wait(lambda s:refs[index] in dialog(s,'CmdMate').splitlines(),'Pick '+refs[index],4)
+            if distance and index==0:self.send(number(one(fields(self.s,'variableInputNumber')),13,490))
+        s=self.wait(confirmable,'Mate preview')
+        require([r for r in dialog(s,'CmdMate').splitlines() if '@' in r]==refs,'Wrong geometry')
+        if distance:
+            require(float(one(fields(s,'variableInputNumber'))[6])==13 and one(fields(s,'dialogCheckbox'))[6] is False,'Distance orientation')
+        else:require(any(r[5]==kind and 'forbidden-item-selected' in r[3] for r in self.rows('panels',kind)),'Mate kind changed')
+        self.mark('preview',mate=kind,refs=refs)
+        self.finish_mate(kind+'1')
+        self.mark('mate',kind=kind)
+    def reverse(self):
+        k=one(self.rows('labels','距离1'))
+        self.send(action('context',k[0],370,guard='距离1'))
+        e=one([r for r in self.rows('actions','img-item-wrap') if r[4]=='编辑'])
+        self.send(c(e[0],635,guard='编辑'))
+        s=self.wait(lambda s:'反转尺寸' in dialog(s,'CmdMate') and len(fields(s,'variableInputNumber'))==1,'Edit distance')
+        require(all(n in dialog(s,'CmdMate') for n in self.refs) and float(one(fields(s,'variableInputNumber'))[6])==13 and one(fields(s,'dialogCheckbox'))[6] is False,'Unexpected initial distance')
+        rev=one([r for r in self.rows('panels','反转尺寸') if r[1]=='LABEL'])
+        self.send(c(rev[0],590,guard='反转尺寸'))
+        self.wait(lambda s:confirmable(s) and one(fields(s,'dialogCheckbox'))[6] is True,'Reverse')
+        self.finish_mate('距离1')
+        self.mark('positioned',distance_mm=13,reverse=True,tree=self.validate_tree())
+    def save(self):
+        tree=self.validate_tree()
+        ref=one(self.rows('labels','fa-save'))
+        epoch=self.s['saveEpoch']
+        s=self.send(c(ref[0],355,guard='fa-save'))
+        until=now()+6
+        while s['saveEpoch']==epoch and '保存成功' not in s['tail'] and now()<until:
+            time.sleep(.2)
+            s=self.send()
+        self.mark('save_requested',ack=s['saveEpoch']>epoch or '保存成功' in s['tail'],tree=tree)
+    def reopen(self):
+        self.validate_tree()
+        k=one([v for v in self.rows('labels','tab-'+self.asm_id) if v[2]=='tab-'+self.asm_id and 'is-active' in v[3]])
+        x=one([v for v in inspect(self.a,k[0],[])['children'] if 'fa-close' in v[3] and v[4]=='关闭'])
+        self.a.scope=None
+        self.send(c(x[0],710,guard='fa-close'))
+        self.change(lambda s:s['doc']==self.draw_id and '工程图视图1' in page(self.a),'Return to drawing',55)
+        require(not self.rows('labels','tab-'+self.asm_id),'Assembly tab did not close')
+        self.jump(True)
+        self.mark('persistence',tree=self.validate_tree())
+    def mass(self):
+        self.send(self.bg(),c('评估',325),c('质量属性',460),c('选择当前文档',590))
+        self.wait(lambda s:'Z轴 =' in page(self.a),'Mass')
+        p=page(self.a).split('参考坐标系')[-1].split('惯性主轴')[0]
+        require(self.asm+'质量属性' in p,'Wrong mass source')
+        values=[float(one(re.findall('(?m)^'+k+r'\s*=\s*([0-9.+\-]+)',p))) for k in ('体积','表面积','X轴','Y轴','Z轴')]
+        require(all(abs(x-y)<=tol for x,y,tol in zip(values,[367001.328,58740.265,0,0,12.656],[.02,.02,.001,.001,.002])),'Check assembly orientation and dimensions '+str(values))
+        self.mark('properties',volume_mm3=values[0],area_mm2=values[1],center_mm=values[2:])
+        self.send(c('#buttonClose',410))
+    def check(self,gap):
+        cmd,label,expect=('CmdAssemblyCheckGap','间隙检查','间隙1-0.05mm') if gap else ('CmdCheckInterference','干涉检查','计算结果\n无干涉')
+        pair=self.pair()
+        self.send(c(label,500))
+        self.wait(lambda s:dialog(s,cmd),'Open '+label)
+        ops=[c(r,335,guard=n) for r,n,_ in pair if n not in dialog(self.s,cmd)]
+        if gap:ops.append(number(one(fields(self.s,'variableInputNumber')),.1,445))
+        s=self.send(*ops)
+        require(all(n in dialog(s,cmd) for n in self.refs) and (not gap or float(one(fields(s,'variableInputNumber'))[6])==.1),'Check both instances')
+        self.button('计算',715)
+        s=self.wait(lambda s:expect in dialog(s,cmd),label,42)
+        self.mark('clearance' if gap else 'interference',result=dialog(s,cmd))
+        self.button('关闭',415)
+    def verify(self):
+        self.reopen()
+        self.mass()
+        self.check(False)
+        self.check(True)
+        self.send(c('装配',320,nth=0,guard='tab-item'))
+        self.view(7)
+        self.mark('verified',tree=self.validate_tree(),mapping=dict(zip(self.names,self.refs)))
+    def execute(self):
+        a=self.a
+        start=now()
+        off=a.jobs
+        self.home()
+        self.model()
+        self.start_split()
+        self.name_split()
+        self.commit_split()
+        self.refresh_catalog()
+        self.new_drawing()
+        self.picker()
+        self.jump()
+        self.fix()
+        self.mate('距离')
+        self.mate('同轴心')
+        self.reverse()
+        self.save()
+        self.verify()
+        def stamp(label):
+            return one([r for r in self.r.stages if r['stage']==label])
+        def elapsed(label):return stamp(label)['elapsed']
+        return dict(branch=self.id,assembly=self.asm,document=self.asm_id,drawing=self.drawing,drawing_id=self.draw_id,
+            source=self.a.branch,reference_names=stamp('verified')['mapping'],flange=elapsed('complete'),
+            flange_verified_saved=elapsed('saved'),cylinder=stamp('cylinder')['seconds'],pair_saved=elapsed('pair_saved'),
+            save_request=elapsed('save_requested'),assembly_seconds=round(elapsed('save_requested')-elapsed('pair_saved'),3),
+            through_verification=elapsed('verified'),with_setup=round(now()-start,3),states=a.states.copy(),requests=a.jobs-off)
+    
+def run_batch(record,folder,branches,pace=.32):
+    folder=Path(folder)
+    plan=native_plan(record)
+    require(plan==native_plan(load(source)) and verify_plan(plan)==dict(disc=144,thickness=16,hub=76,reach=34,bore=42,pcd=112,bolt=12,qty=6),'Use the validated flange recording')
+    require(branches and len(set(branches))==len(branches) and all(type(b)==int and 1<=b<=9999 for b in branches) and .25<=pace<=1,'Invalid branch IDs or pacing')
+    require(TEST and re.fullmatch('[0-9a-f]{24}',TEST),'Run configure.py first')
+    folder.mkdir(exist_ok=False,parents=True)
+    (folder/'source.json').write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf8')
+    results=[]
+    with Link(folder,pace) as a:
+        for b in branches:
+            a.states={}
+            a.folder=out=folder/str(b)
+            out.mkdir()
+            t=Trial(a,out,b,plan)
+            try:
+                results.append(t.execute())
+            except Exception as err:
+                t.mark('stopped',error=str(err)[:410])
+                raise
+            (folder/'summary.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf8')
+            print('PASS',results[-1],flush=True)
+    return results
+
+if __name__=='__main__':
+    from cad_skills import CADSkills
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('folder',type=Path)
+    p.add_argument('branches',type=int,nargs='+')
+    p.add_argument('--pace',type=float,default=.32)
+    p.add_argument('--calls',type=Path,default=source)
+    opt=p.parse_args()
+    rows=CADSkills.native_assembly(load(opt.calls),opt.folder,opt.branches,opt.pace)
+    print('FASTEST',min(rows,key=lambda row:row['through_verification']))
+

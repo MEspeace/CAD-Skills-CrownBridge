@@ -1,0 +1,93 @@
+diff --git a/sw/solidworks-automation/scripts/five/src/Ops.cs b/sw/solidworks-automation/scripts/five/src/Ops.cs
+index bcf5d74..56f7f3a 100644
+--- a/sw/solidworks-automation/scripts/five/src/Ops.cs
++++ b/sw/solidworks-automation/scripts/five/src/Ops.cs
+@@ -63,7 +63,9 @@ internal partial class Native {
+        Dim(offname,Center(c),-d*.5-16,offset/2,op);
+     }
+     Dim(diam,c,d*.5+14,offset+d*.35,null,multi);
+-    return End(name,depth,h,depth==null,depth==null&&cond==0?1:cond);
++    var feature=End(name,depth,h,depth==null,depth==null&&cond==0?1:cond);
++    if(bell!=null)bell.Round(name,diam,d,depth,h,cond,offset,offname,multi);
++    return feature;
+  }
+  static void Rect(double x,double y,string width,string height,double holes=0,string boreName="MountDia"){
+     sm.CreateCenterRectangle(0,0,0,x/2000,y/2000,0);
+@@ -99,6 +101,7 @@ internal partial class Native {
+     Check(((IEntity)face).Select4(false,(SelectData)data),"select axis");Check(seed.Select2(true,4),"select seed");
+     var pat=(IFeature)m.FeatureManager.FeatureCircularPattern4(count,2*Math.PI,false,"",true,true,false);
+     Check(pat!=null,"circular pattern");pat.Name=name;m.ClearSelection2(true);
++    if(bell!=null)bell.Pattern(seed.Name,bore,count,name);
+  }
+ 
+ 
+diff --git a/sw/solidworks-automation/scripts/five/src/Pilot.cs b/sw/solidworks-automation/scripts/five/src/Pilot.cs
+index 2836ea9..07c9443 100644
+--- a/sw/solidworks-automation/scripts/five/src/Pilot.cs
++++ b/sw/solidworks-automation/scripts/five/src/Pilot.cs
+@@ -45,12 +45,29 @@ internal partial class Native {
+        if(!edit&&!audit)Save(doc,Path.ChangeExtension(path,".pdf"));
+     }finally{Close(doc);if(app.GetDocumentCount()>0)app.CloseDoc(title);}
+  }
++ static BellRecorder bell;
+  static void Run(){
+     Plan();id=kind+"-"+code;
+     Log("START "+id+" "+DateTime.Now);
+     var dir=Path.Combine(outdir,code);var test=Path.Combine(outdir,"edits",code);
+     part=Path.Combine(dir,id+".SLDPRT");sheet=Path.ChangeExtension(part,".SLDDRW");
+     string copy=Path.Combine(test,id+".SLDPRT");
++    if(!audit && kind=="Flange" && System.Environment.GetEnvironmentVariable("CAD_SKILLS_BELL_FLANGE")=="1"){
++       Directory.CreateDirectory(dir);
++       bell=new BellRecorder();bell.Start();
++       try {
++          m=New("gb_part.prtdot");
++          try{Build();Settings(m);Check(m.ForceRebuild3(false),"rebuild");Save(m,part);}
++          finally{Close(m);}
++          m=Open(part,1);
++          try{Verify(m,false); Save(m,Path.ChangeExtension(part,".step"));}
++          finally{Close(m);}
++          Check(app.GetDocumentCount()==0,"close part");
++          bell.Save(Path.ChangeExtension(part,".calls.json"));
++          Log("PASS "+id+" native reopen and recording");
++       } finally { bell=null; }
++       return;
++    }
+     if(!audit){
+        Directory.CreateDirectory(dir);Directory.CreateDirectory(test);
+        m=New("gb_part.prtdot");try{Build();Settings(m);}catch{Close(m);throw;}m.ForceRebuild3(false);Save(m,part);
+diff --git a/sw/solidworks-automation/scripts/five/src/BellRecorder.cs b/sw/solidworks-automation/scripts/five/src/BellRecorder.cs
+new file mode 100644
+index 0000000..3863290
+--- /dev/null
++++ b/sw/solidworks-automation/scripts/five/src/BellRecorder.cs
+@@ -0,0 +1,30 @@
++// Compile alongside your producer with System.Web.Extensions.dll.
++// No SolidWorks dependency. Flush only after your local build succeeds.
++using System;
++using System.IO;
++using System.Text;
++using System.Collections.Generic;
++using System.Web.Script.Serialization;
++
++public sealed class BellRecorder {
++    readonly List<object> calls = new List<object>();
++    void Add(string op, params object[] args) { calls.Add(new { op, args }); }
++    public void Start(){Add("Start");}
++    public void Begin(int plane=0){Add("Begin",plane);}
++    public void Circle(double x,double y,double dia){Add("Circle",x,y,dia);}
++    public void Rect(double x,double y,string width,string height,double holes=0,string boreName="MountDia"){
++        Add("Rect",x,y,width,height,holes,boreName);
++    }
++    public string End(string feature,string depthName,double h,bool cut=false,int cond=0){
++        Add("End",feature,depthName,h,cut,cond);return feature;
++    }
++    public string Round(string name,string diam,double d,string depth=null,double h=10,int cond=0,double offset=0,string offname=null,string multi=null){
++        Add("Round",name,diam,d,depth,h,cond,offset,offname,multi);return name;
++    }
++    public void Pattern(string seed,double bore,int count,string name){Add("Pattern",seed,bore,count,name);}
++    public void Save(string path){
++        var data=new JavaScriptSerializer().Serialize(new {schema="cad-skills-ops/1",units="mm",calls});
++        using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
++        using(var w=new StreamWriter(f,new UTF8Encoding(false)))w.Write(data);
++    }
++}

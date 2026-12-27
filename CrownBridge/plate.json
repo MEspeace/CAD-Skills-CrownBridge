@@ -1,0 +1,30 @@
+{
+  "schema": "bell-replay/1",
+  "steps": [
+    {
+      "source": "BasePlate",
+      "mode": "base",
+      "tool": "长方体",
+      "values": {
+        "X坐标": 0,
+        "Y坐标": 0,
+        "Z坐标": 0,
+        "长度": 90,
+        "宽度": 55,
+        "高度": 12
+      }
+    },
+    {
+      "source": "ThroughHoles",
+      "mode": "cut",
+      "tool": "圆柱体",
+      "values": {
+        "X坐标": 35,
+        "Y坐标": 17.5,
+        "Z坐标": 0,
+        "半径": 3,
+        "高度": 12
+      }
+    }
+  ]
+}

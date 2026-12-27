@@ -1,0 +1,22 @@
+{
+  "id": "ShaftExample",
+  "features": [
+    "JournalSketch",
+    "Journal",
+    "ShoulderSketch",
+    "Shoulder",
+    "CollarSketch",
+    "Collar",
+    "BoreCutSketch",
+    "BoreCut"
+  ],
+  "dimensions": {
+    "JournalDia@JournalSketch": 28,
+    "Overall@Journal": 156,
+    "ShoulderDia@ShoulderSketch": 42,
+    "ShoulderReach@Shoulder": 110,
+    "CollarDia@CollarSketch": 56,
+    "CollarLength@Collar": 28,
+    "CentralDia@BoreCutSketch": 14
+  }
+}

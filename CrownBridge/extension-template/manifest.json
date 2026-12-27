@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "CrownBridge · test",
+  "version": "0.5.3",
+  "description": "仅连接指定 test 文档与本机参数宏。",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://v2.bell-lab.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+      ],
+      "all_frames": true,
+      "world": "MAIN",
+      "run_at": "document_start",
+      "js": [
+        "frames-main.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+      ],
+      "all_frames": true,
+      "world": "MAIN",
+      "js": [
+        "capabilities-main.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
+        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+      ],
+      "all_frames": true,
+      "js": [
+        "macro.js",
+        "ops.js",
+        "native.js",
+        "client.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://v2.bell-lab.com/solidworks/model?id=__MODEL__"
+      ],
+      "js": [
+        "bell-host.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

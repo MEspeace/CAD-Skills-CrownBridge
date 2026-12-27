@@ -1,0 +1,25 @@
+{
+  "document": "testV2.",
+  "bodies": 1,
+  "features": [
+    "草图2",
+    "拉伸凸台/基体1",
+    "草图3",
+    "拉伸凸台/基体2",
+    "草图4",
+    "拉伸切除1",
+    "草图5",
+    "拉伸切除2",
+    "圆周阵列1"
+  ],
+  "volume_mm3": 284270.156,
+  "area_mm2": 48084.596,
+  "centroid_mm": [
+    0.0,
+    0.0,
+    11.392
+  ],
+  "save": "保存成功",
+  "reopened": true,
+  "matched_after_reopen": true
+}
