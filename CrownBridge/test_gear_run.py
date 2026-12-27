@@ -53,6 +53,9 @@ class Ways(unittest.TestCase):
                 self.out=Path(d)
                 with self.assertRaises(ValueError):self.go('solidworks',log,code)
                 self.assertFalse(list(self.out.glob('job-*')))
+    def test_refused_size_does_not_use_the_number(self):
+        with patch.dict(GEAR,teeth=14),self.assertRaisesRegex(ValueError,'根切'):self.go('bell')
+        self.go('bell')
     def test_number_is_used_once(self):
         self.go('bell')
         with self.assertRaisesRegex(ValueError,'已用过'):self.go('bell')

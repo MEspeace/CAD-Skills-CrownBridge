@@ -7,7 +7,7 @@ The direct way needs neither CAD-Skills nor SolidWorks. SolidWorks first builds 
 of that passes do the same gears and the same centre distance go to Bell. Bell checks its own result
 again either way, because its gear command makes a slightly different tooth root and helix.
 Continue a stopped Bell part with --resume."""
-import argparse,json,re,subprocess
+import argparse,json,re,shutil,subprocess
 from pathlib import Path
 from crown import require
 from make_gear_job import centre_for,make
@@ -76,7 +76,10 @@ def prepare(number,gear,bore,via,out,folder=None,solidworks=None,say=print):
         for hand in ('left','right'):(work/f'direct-{hand}.calls.json').write_text(record(gear,bore,hand),encoding='utf8')
         found=work
     records=[one_file(found,f'*-{hand}.calls.json') for hand in('left','right')]
-    job=make(*records,number,out,centre)
+    try:job=make(*records,number,out,centre)
+    except ValueError:
+        if via=='bell':shutil.rmtree(work)   # refused sizes do not use up the number
+        raise
     say(f'贝尔任务 {job.name}：中心距 {centre:.2f} mm',flush=True)
     return job
 
