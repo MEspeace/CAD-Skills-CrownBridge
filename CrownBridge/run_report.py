@@ -25,6 +25,20 @@ STEPS=[
  ('verified','装配已保存并重开，后续检查未完成'),
 ]
 
+# One file per part and one assembly file (split_run.py).
+SPLIT=[
+ ('part.saved:flange','法兰文件可能已创建，特征可能未完成'),
+ ('part.saved:cylinder','法兰文件已保存，圆柱文件可能已创建'),
+ ('inserted','两个零件文件已保存，装配文件可能已创建，零件可能已调入'),
+ ('fixed','零件已调入，法兰固定状态未确认'),
+ ('mate:重合','法兰已固定，轴线重合可能已提交'),
+ ('mate:距离','轴线重合已建立，距离配合可能已提交'),
+ ('positioned','配合已建立，方向或质量属性未确认'),
+ ('save_requested','装配位置正确，保存可能未提交'),
+ ('persistence','装配已保存，重开尚未确认'),
+ ('verified','装配已保存并重开，后续检查未完成'),
+]
+
 def read(path):
     rows=[]
     lines=Path(path).read_text(encoding='utf-8-sig').splitlines()
@@ -37,12 +51,21 @@ def read(path):
     return rows
 
 def key(row):
-    return 'mate:'+row['kind'] if row['stage']=='mate' else row['stage']
+    more={'mate':'kind','part.saved':'part'}.get(row['stage'])
+    return row['stage']+':'+row[more] if more in row else row['stage']
 
 def analyse(rows):
     done={key(r) for r in rows}
+    split=any(r['stage']=='split.start' for r in rows)
+    if split:
+        # A resumed run continues in the same file. Only its last attempt can still be stopped.
+        begin=max(i for i,r in enumerate(rows) if r['stage']=='split.start')
+        done|={key(r) for r in rows}
+        rows=rows[begin:]
     end=next((r for r in reversed(rows) if r['stage']=='stopped'),None)
-    missing=next(((n,note) for n,note in STEPS if n not in done),None)
+    # With --catalog-first the drawing comes before the catalogue is confirmed.
+    skip={'catalog_ready'} if 'catalog.deferred' in done else set()
+    missing=next(((n,note) for n,note in (SPLIT if split else STEPS) if n not in done|skip),None)
     timed=[r for r in rows if r.get('elapsed') is not None]
     gaps=sorted(((round(b['elapsed']-a['elapsed'],3),key(a),key(b)) for a,b in zip(timed,timed[1:])),reverse=True)
     if 'verified' in done and not end:outcome='verified'

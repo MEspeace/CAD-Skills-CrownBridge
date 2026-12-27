@@ -1,5 +1,5 @@
 """Offline checks for setup, loopback transport and logs. No Bell connection."""
-import json,shutil,subprocess,sys,tempfile,threading,unittest,urllib.request,urllib.error
+import json,shutil,subprocess,sys,tempfile,threading,unittest,urllib.request,urllib.error,uuid
 from pathlib import Path
 from unittest.mock import patch
 import assembly_series,configure,fastlink,run_report
@@ -37,6 +37,18 @@ class Fresh(unittest.TestCase):
     def test_configure_rejects_links(self):
         with self.assertRaises(SystemExit):self.configure(['https://x/1',*IDS[1:]])
         self.assertFalse((self.app/'extension').exists())
+    def test_update_keeps_the_key_and_reads_an_old_folder(self):
+        ext=self.configure()
+        key=(ext/'key.js').read_bytes()
+        # As written before 0.6: the page ID exists only in the manifest.
+        (ext/'target.json').write_text(json.dumps(dict(document=IDS[2])))
+        (ext/'manifest.json').write_text('{"matches":["https://v2.bell-lab.com/solidworks/model?id=%s"]}'%IDS[0])
+        (ext/'pages.js').unlink()
+        with patch('builtins.print'):configure.update(self.app)
+        self.assertEqual((ext/'key.js').read_bytes(),key)
+        self.assertEqual(json.loads((ext/'target.json').read_text()),dict(document=IDS[2],model=IDS[0]))
+        self.assertTrue((ext/'pages.js').is_file())
+        self.assertEqual(json.loads((ext/'manifest.json').read_text(encoding='utf8'))['version'],'0.6.1')
     def test_powershell_5_reads_utf8(self):
         self.assertTrue((HERE/'Invoke-BellAssembly.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
     def test_transport(self):
@@ -46,9 +58,11 @@ class Fresh(unittest.TestCase):
             q=urllib.request.Request('http://127.0.0.1:18763/'+route,json.dumps(data).encode(),{'Authorization':'Bearer '+token})
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(q,timeout=5) as r:return json.load(r)
         seen=[]
+        # Since 0.6 a poll says which page it comes from.
+        here=dict(instance=str(uuid.uuid4()),surface='cad',page=dict(kind='part',id=IDS[0]),document=IDS[2])
         def page():
             while not seen:
-                job=post('next')
+                job=post('next',here)
                 if job:
                     seen.append(job)
                     post('done/'+job['id'],dict(ok=True,version='0.5.3'))

@@ -1,0 +1,31 @@
+{
+  "schema": "cad-skills-assembly/1",
+  "units": "mm",
+  "parts": [
+    {"id": "flange", "name": "法兰-D144-7001", "calls": "Flange-CN-M.calls.json",
+     "expect": {"bodies": 1, "volume_mm3": 284270.153, "area_mm2": 48085.217, "centroid_mm": [0, 0, 11.392]}},
+    {"id": "rod", "name": "圆柱-D41.9-7001", "calls": "Rod-D41.9.calls.json",
+     "expect": {"bodies": 1, "volume_mm3": 82731.172, "area_mm2": 10655.670, "centroid_mm": [0, 0, 30]}}
+  ],
+  "assembly": {
+    "name": "法兰装配-7001",
+    "reference": "flange-1",
+    "instances": [
+      {"id": "flange-1", "part": "flange", "fixed": true},
+      {"id": "rod-1", "part": "rod", "fixed": false, "origin_from_reference_mm": [0, 0, -13], "free": ["绕自身轴旋转"]}
+    ],
+    "mates": [
+      {"id": "同轴", "type": "concentric", "radial_gap_mm": 0.05,
+       "a": {"instance": "rod-1", "datum": "基准线1"}, "b": {"instance": "flange-1", "datum": "基准线1"}},
+      {"id": "端面距离", "type": "distance", "value_mm": 13,
+       "a": {"instance": "rod-1", "datum": "前视基准面"}, "b": {"instance": "flange-1", "datum": "前视基准面"}}
+    ]
+  },
+  "checks": {
+    "tolerance": {"volume_mm3": 0.5, "area_mm2": 1.5, "centroid_mm": 0.005},
+    "mass": {"volume_mm3": 367001.325, "area_mm2": 58740.887, "centroid_from_reference_mm": [0, 0, 12.656]},
+    "interference": "none",
+    "clearance": {"threshold_mm": 0.1, "expected_min_mm": 0.05},
+    "reopen": true
+  }
+}

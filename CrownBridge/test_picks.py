@@ -80,6 +80,30 @@ class MatePicks(unittest.TestCase):
         t.send=send
         t.steady()
         self.assertEqual(sizes,[])
+    def commit(self,after):
+        t=self.trial({},have=2)
+        clock=mod.now
+        self.clicks=0
+        def state():
+            done=self.clicks and clock()>=after
+            return dict(canvas=CANVAS,tail='距离1' if done else '',
+                buttons=[] if done else [[1,'确定',False],[2,'关闭',False]],
+                dialogs=[] if done else [[1,'CmdMate','','零件\n'+'\n'.join(self.refs)]])
+        def send(*ops):
+            self.clicks+=sum(o.get('guard')=='确定' for o in ops)
+            t.s=state()
+            return t.s
+        t.send=send
+        send()
+        return t
+    def test_slow_commit_is_not_clicked_twice(self):
+        t=self.commit(60)
+        t.finish_mate('距离1')
+        self.assertEqual((self.clicks,self.stage(t)),(1,'mate.committed'))
+    def test_commit_wait_is_bounded(self):
+        t=self.commit(10000)
+        with self.assertRaisesRegex(TimeoutError,'Commit 距离1'):t.finish_mate('距离1')
+        self.assertEqual(self.clicks,1)
 
 class ArrayAxis(unittest.TestCase):
     good='拉伸切除1的面[0]'

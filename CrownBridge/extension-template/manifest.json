@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CrownBridge · test",
-  "version": "0.5.3",
-  "description": "仅连接指定 test 文档与本机参数宏。",
+  "version": "0.6.1",
+  "description": "仅连接贝尔三维设计与三维装配页面，按本机脚本指定的页面执行参数宏。",
   "background": {
     "service_worker": "worker.js"
   },
@@ -13,9 +13,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+        "https://cad-aps2.crowncad.com/cad/workspace/p/*"
       ],
       "all_frames": true,
       "world": "MAIN",
@@ -26,9 +24,7 @@
     },
     {
       "matches": [
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+        "https://cad-aps2.crowncad.com/cad/workspace/p/*"
       ],
       "all_frames": true,
       "world": "MAIN",
@@ -38,12 +34,11 @@
     },
     {
       "matches": [
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__PART__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__ASSEMBLY__*",
-        "https://cad-aps2.crowncad.com/cad/workspace/p/__PROJECT__/d/__DRAWING__*"
+        "https://cad-aps2.crowncad.com/cad/workspace/p/*"
       ],
       "all_frames": true,
       "js": [
+        "pages.js",
         "macro.js",
         "ops.js",
         "native.js",
@@ -52,9 +47,22 @@
     },
     {
       "matches": [
-        "https://v2.bell-lab.com/solidworks/model?id=__MODEL__"
+        "https://v2.bell-lab.com/solidworks/*"
       ],
       "js": [
+        "pages.js",
+        "bell-shell.js",
+        "bell-host.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://v2.bell-lab.com/assembly/*"
+      ],
+      "js": [
+        "pages.js",
+        "bell-shell.js",
         "bell-host.js"
       ],
       "run_at": "document_idle"

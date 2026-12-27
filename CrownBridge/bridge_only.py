@@ -121,10 +121,17 @@ class NativeBridge(Run):
             ok=one([b for b in inspect(self.con,f[0],[-1,-1,-1])['children'] if 'check-btn' in b[3]])
             self.call(c(ok[0],740,guard='check-btn'))
             self.wait(lambda q:not editor(q),'Pitch editor close')
-        start=now()
-        while not editor(self.s) and now()-start<3*self.pace:
-            time.sleep(.18)
-            self.call()
+        # The value editor normally opens at once but was late in runs 5207 and 6301. Escape before
+        # it opens drops the dimension and leaves only its preview, so wait, then place it once more.
+        for place in (False,True):
+            if place:
+                self.emit('pitch.place.again')
+                self.call(self.op('move',*self.spot,520),self.op('pick',self.spot[0]+2,self.spot[1],1130))
+            start=now()
+            while not editor(self.s) and now()-start<10:
+                time.sleep(.18)
+                self.call()
+            if editor(self.s):break
         if editor(self.s):accept(self.s)
         require(not fields(self.s,'variableInputNumber'),'Unexpected dimension editor')
         self.call(action('keys',canvas(self.s)[0],500,key='Escape'),c('退出草图',1250))
@@ -165,7 +172,7 @@ class NativeBridge(Run):
                 if '体积 =' in txt and 'Z轴 =' in txt:break
                 time.sleep(.175)
             m=re.search(r'体积\s*=\s*([\d.]+)',txt)
-            require(m and '分支:'+str(self.con.branch)+'\n' in txt,'Disc volume missing')
+            require(m and self.mass_scope(txt),'Disc volume missing')
             actual=float(m[1])
             expected=math.pi*(self.plan[0]['diameter_mm']/2)**2*self.plan[1]['depth_mm']
             self.emit('disc.checked',mm3=actual,expected=round(expected,3))
@@ -198,7 +205,7 @@ class NativeBridge(Run):
         result=super().call(*ops)
         if any(o.get('cmd')=='tool-item-CmdDimConstraint' for o in ops):
             x,y,z=self.x,self.y,self.z
-            px,py=x+151*z,(y+self.qy)/2
+            px,py=self.spot=x+151*z,(y+self.qy)/2
             require('bg-color23' in one(tools(self.con,'labels','CmdDimConstraint'))[3],'Dimension tool inactive')
             result=self.call(self.op('hover',x,self.qy,330),self.op('move',x,self.qy+1,380),
                 self.op('pick',x,self.qy,670),self.op('move',x,y,520),self.op('pick',x,y,770),

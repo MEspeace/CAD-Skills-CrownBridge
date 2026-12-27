@@ -63,7 +63,7 @@ def send(rows,start=0,pending=False,stop=None):
     from bell_result import feature_tab
     state=feature_tab()
     history=state['features'][:]
-    require(state['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3'),'需要 0.4.0 扩展')
+    require(state['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1'),'需要 0.4.0 扩展')
     require(state['bodies']==int(start>0)+int(pending),'实体数与起始进度不符')
     tool=history.pop() if pending else None
     require(not pending or tool.startswith('圆柱体'),'缺少待处理圆柱')

@@ -17,4 +17,6 @@ Flange/benchmark/
 work/
 *.exe
 *.dll
-
+Gear/work/
+Gear/job-*.json
+Gear/gear-*.calls.json

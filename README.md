@@ -69,7 +69,7 @@ py -3.10 -X utf8 .\cad_skills.py plan ..\Flange\Flange-CN-M.calls.json
 开发者也可以按需执行以下离线单元测试，检查工序转换、保存回执处理、装配引用校验、扩展配置和本机通信。这些测试不会打开 SOLIDWORKS 或连接贝尔。测试会短暂占用 18763 端口，请先结束其他 Bridge 命令。
 
 ```powershell
-py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces test_offline test_picks
+py -3.10 -X utf8 -B -m unittest test_assembly_series test_series test_interfaces test_offline test_picks test_catalog test_routing test_extension test_pitch test_split_parts test_split_assembly test_gears test_gear_run
 ```
 
 ### 生成一套原生装配
@@ -116,6 +116,42 @@ py -3.10 -X utf8 .\build_flange.py "D:\CAD-Skills" ..\work\five-build ..\work\fl
 ```
 
 [build_flange.py](CrownBridge/build_flange.py) 通过 [BellRecorder.cs](CrownBridge/BellRecorder.cs) 记录原始工序，生成本地 SLDPRT、STEP 和工序文件。原生装配使用 [CADSkills.native_assembly](CrownBridge/cad_skills.py) 调用 [assembly_series.py](CrownBridge/assembly_series.py)。`build_flange.py --sync` 属于旧版回放路径，本流程无需该选项。
+
+### 分文件装配
+
+每个零件建在自己的「三维设计」文件里，再新建一个「三维装配」文件调入并配合。不经过保存实体、清单刷新和工程图跳转。需要扩展 0.6.1 或更高版本。
+
+```powershell
+py -3.10 -X utf8 -B .\configure.py --update
+py -3.10 -X utf8 -B -u .\split_run.py ..\Flange\assembly-job.json ..\Flange\benchmark\split-7001
+```
+
+第一条只在更新模板后需要，它保留密钥和原有 ID。随后运行 `extension_reload.py`，或在扩展管理页手动重新加载，再刷新贝尔页面。
+
+1. 复制 [assembly-job.json](Flange/assembly-job.json)，把三个文件名改成贝尔中没有用过的名称。
+2. 只保留一个贝尔页面，停在三维设计列表。
+3. 运行上面第二条命令。中途停止时，先看结果目录中 `progress.jsonl` 的最后一行，在列表页用同一命令加 `--resume` 继续。
+
+| 选项 | 作用 |
+| --- | --- |
+| `--resume` | 从网页的实际状态继续，不重建已有文件、特征和配合 |
+| `--part flange` | 只做一个零件，不装配 |
+| `--back` | 通过后回到三维设计列表，便于接着运行下一个任务 |
+| `--use "文件名=ID"` | 使用已有的贝尔文件。空零件会建模，完成的零件只核对并保存 |
+
+配合全部在装配树中选取：两条 `基准线1` 重合，两个 `前视基准面` 相距 13 mm。验收时分别读取两个零件的质量属性，重心差须为 `(0, 0, 5.608)` mm。差值为 31.608 表示方向相反，程序会修改一次再复核。
+
+#### 斜齿轮
+
+一条命令从参数做到贝尔装配，需要 [CAD-Skills](https://github.com/MEspeace/CAD-Skills) 中带斜齿轮的版本：
+
+```powershell
+py -3.10 -X utf8 -B -u .\gear_run.py 7001 --teeth 24 --module 3 --helix 15 --width 24 --bore 24
+```
+
+加上 `--via solidworks` 会先在本地 SolidWorks 里建两个齿轮、配合、转动并检查干涉，全部通过后才把同一组参数转给贝尔。
+
+两个齿轮分别用贝尔的「圆柱齿轮」生成，再按中心线、中心距、相位角和齿轮配合啮合。验收包括转动几度后重新检查干涉。两个齿轮的齿数须相同、旋向相反，原因和手动步骤见 [工作流程](docs/工作流程.md)。
 
 ## 已实现的功能
 

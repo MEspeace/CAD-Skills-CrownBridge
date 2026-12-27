@@ -1,0 +1,4 @@
+{"schema":"cad-skills-ops/1","units":"mm","calls":[
+  {"op":"Start","args":[]},
+  {"op":"Round","args":["Rod","RodDia",41.9,"Length",60,0,0,null,null]}
+]}

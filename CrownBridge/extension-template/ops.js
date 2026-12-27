@@ -20,7 +20,7 @@ async function cadStep(job){
  let s=await crownMacro({op:'status'})
  const body=document.body.innerText
  s.features=[...new Set(body.match(/(?:圆柱体|长方体|拉伸切除|拉伸凸台|草图|拉伸|切除-拉伸|圆周阵列|拉伸凸台\/基体|布尔运算|合并|减去)\d+/g)||[])]
- s.version='0.5.3'
+ s.version='0.6.1'
  s.fields=inputs().map(e=>({label:labels(e),value:e.value,id:e.id}))
  s.tools=[...new Set(body.split('\n').map(x=>x.trim()).filter(x=>allow.test(x)))]
  s.hints=all('[title],[aria-label],[data-original-title],[data-title],img[alt]').flatMap(tips).filter(x=>/合并|移除|新建|切除|求差|求和|添加|编辑特征|相减|相加|草图|圆柱|长方体|减去|实体|布尔|反向/.test(x)&&x.length<35).slice(0,35)

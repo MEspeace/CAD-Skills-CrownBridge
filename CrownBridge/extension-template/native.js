@@ -75,6 +75,20 @@ const cadNative = (() => {
         activeTabs:all('.el-tabs__item.is-bottom.is-active').map(brief),
         mates:all('.assembly-design-tree [class*=mate]').map(brief).slice(0,48)}
     }
+    if(j.do==='treeRows'||j.do==='treeScroll'){
+      // The assembly tree only: names, expanders and positions, so that a row can be tied to its instance.
+      const root=all('.assembly-design-tree')
+      if(root.length!==1)fail('装配树数量 '+root.length)
+      const scrolls=e=>e.scrollHeight>e.clientHeight+2&&/auto|scroll/.test(getComputedStyle(e).overflowY)
+      let box=[root[0],...all('*',root[0])].find(scrolls)
+      for(let a=root[0].parentElement;!box&&a&&a.id!=='app';a=a.parentElement)if(scrolls(a))box=a
+      if(j.do==='treeScroll'){
+        if(!Number.isFinite(j.top)||j.top<0||j.top>50000)fail('滚动位置无效')
+        if(box){box.scrollTop=j.top;box.dispatchEvent(new Event('scroll'));await pause(160)}
+      }
+      const rows=all('*',root[0]).filter(safe).filter(e=>own(e)||e.getAttribute('title')||/arrow|expand|plus|minus|caret|toggle|collapse|switch/i.test(cls(e))).map(brief)
+      return {count:rows.length,rows:rows.slice(j.offset||0,(j.offset||0)+140),scroll:box?[box.scrollTop,box.clientHeight,box.scrollHeight].map(Math.round):null}
+    }
     if(j.do==='documents'){
       if(panels().some(e=>e.classList.contains('command-panel'))||document.body.innerText.includes('正在草图'))fail('有未完成的建模命令')
       const target=all('canvas').sort((a,b)=>b.clientWidth-a.clientWidth)[0]
@@ -176,6 +190,6 @@ const cadNative = (() => {
       if(job.steps.length>12)fail('批次过长')
       for(const [i,op] of job.steps.entries())result=await one(op,i===job.steps.length-1)
     }else result=await one(job)
-    return {version:'0.5.3',commitBodyName:true,...result}
+    return {version:'0.6.1',commitBodyName:true,...result}
   }
 })()
