@@ -20,8 +20,8 @@ class El extends Node{
  get innerText(){return this.childNodes.map(c=>c.nodeType===3?c.nodeValue:c.innerText).join('\n')}
  get isConnected(){let a=this;while(a.parentElement)a=a.parentElement;return a.root===true}
  contains(o){for(let a=o;a;a=a.parentElement)if(a===this)return true;return false}
- querySelectorAll(q){const out=[];const go=e=>{for(const c of e.children){if(q==='*'||q.toUpperCase()===c.tagName)out.push(c);go(c)}};go(this);return out}
- closest(){for(let a=this;a;a=a.parentElement)if(['BUTTON','A'].includes(a.tagName)||a.attrs.role==='button')return a;return null}
+ querySelectorAll(q){const out=[];const go=e=>{for(const c of e.children){if(q==='*'||q.toUpperCase()===c.tagName||q==='input[type=radio]'&&c.type==='radio')out.push(c);go(c)}};go(this);return out}
+ closest(q){for(let a=this;a;a=a.parentElement)if(q==='tr'?a.tagName==='TR':['BUTTON','A'].includes(a.tagName)||a.attrs.role==='button')return a;return null}
  getAttribute(k){return this.attrs[k]??null}
  getClientRects(){for(let a=this;a;a=a.parentElement)if(!a.shown)return [];return [1]}
  getBoundingClientRect(){return {left:0,top:0,width:1,height:1}}
@@ -79,12 +79,63 @@ test('pages are named by kind and id only',()=>{
  assert.deepEqual(p('https://v2.bell-lab.com/solidworks/model?id=12'),{kind:'part',id:'12'})
  assert.deepEqual(p('https://v2.bell-lab.com/assembly/model?id=12#x'),{kind:'assembly',id:'12'})
  assert.deepEqual(p('https://v2.bell-lab.com/assembly/index'),{kind:'assemblyList',id:null})
+ assert.deepEqual(p('https://v2.bell-lab.com/drawing/model?id=3'),{kind:'drawing',id:'3'})
+ assert.deepEqual(p('https://v2.bell-lab.com/drawing/selectModel'),{kind:'drawingSourceList',id:null})
  for(const u of ['https://v2.bell-lab.com/solidworks/model','https://v2.bell-lab.com/solidworks/model?id=1&id=2','https://v2.bell-lab.com/solidworks/model?id=x','https://v2.bell-lab.com/user','https://v2.bell-lab.com.evil.com/solidworks/model?id=1','http://v2.bell-lab.com/solidworks/model?id=1',''])assert.equal(p(u),null,u)
  assert.equal(ctx.url({kind:'assembly',id:'7'}),'https://v2.bell-lab.com/assembly/model?id=7')
  for(const v of [{kind:'part',id:'1/../x'},{kind:'part'},{kind:'partList',id:'1'},{kind:'x',id:'1'}])assert.throws(()=>ctx.url(v))
  const a='a'.repeat(24),b='b'.repeat(24)
  assert.deepEqual(plain(ctx.doc(`https://cad-aps2.crowncad.com/cad/workspace/p/${a}/d/${b}?token=s`)),{project:a,document:b})
  assert.equal(ctx.doc(`https://other.com/cad/workspace/p/${a}/d/${b}`),null)
+})
+// 使用模型创建 (Ant Design Vue): one radio per row, a sheet size list, and a page size list of the same kind.
+function sourcePage(names,opts={}){
+ const log={create:0,search:0},body=h('body'),field=new Input({placeholder:'请输入文件名称'}),table=h('table')
+ const value=h('div',{cls:'ant-select-selection-selected-value'},'A0'),menu=h('ul')
+ for(const s of ['A0','A1','A2','A3','A4','A4竖版'])menu.add(h('li',{cls:'ant-select-dropdown-menu-item',on:()=>{value.childNodes=[{nodeType:3,nodeValue:opts.stuck?'A0':s}];menu.remove()}},s))
+ const dots=[]
+ for(const n of names){
+  const dot=new Input({type:'radio',on:()=>{for(const d of dots)d.checked=false;dot.checked=true}})
+  dots.push(dot);table.add(h('tr',{},h('td',{},dot),h('td',{},n),h('td',{},link('查看'))))
+ }
+ body.add(h('div',{attrs:{role:'tab','aria-selected':opts.tab||'true'}},'三维设计模型')).add(field)
+ body.add(btn('查 询',()=>{log.search++;for(const r of [...table.children])if(!r.textContent.includes(field.value))r.remove()}))
+ body.add(h('div',{cls:'ant-select-selection ant-select-selection--single',on:()=>body.add(menu)},value)).add(table)
+ body.add(h('div',{cls:'ant-select-selection ant-select-selection--single'},'8 条/页')).add(btn('创 建',()=>log.create++))
+ return {body,log,dots}
+}
+test('a drawing is made from one exact part and sheet, once',async()=>{
+ const p=sourcePage(['件-1','件-10','件-2']),run=shell(p.body).at('drawingSourceList')
+ assert.deepEqual(plain(await run('sourcePrepare',{name:'件-1',sheet:'A3'})).sheet,'A3')
+ assert.deepEqual(p.dots.map(d=>!!d.checked),[true,false,false])
+ await run('sourceConfirm',{name:'件-1'})
+ await assert.rejects(run('sourceConfirm',{name:'件-1'}),/没有待确认/)
+ assert.equal(p.log.create,1)
+})
+test('a drawing is not made after a doubt',async()=>{
+ const fast=()=>{let t=0;return {Date:{now:()=>t+=500}}}
+ for(const [names,opts,kw,why] of [[['件'],{},{name:'无',sheet:'A3'},/没有找到/],[['件','件'],{},{name:'件',sheet:'A3'},/匹配数量 2/],[['件'],{stuck:true},{name:'件',sheet:'A3'},/图幅未选中/],[['件'],{},{name:'件',sheet:'B5'},/图幅无效/],[['件'],{tab:'false'},{name:'件',sheet:'A3'},/三维设计模型/]]){
+  const p=sourcePage(names,opts),run=shell(p.body,fast()).at('drawingSourceList')
+  await assert.rejects(run('sourcePrepare',kw),why)
+  await assert.rejects(run('sourceConfirm',{name:kw.name}),/没有待确认/)
+  assert.equal(p.log.create,0)
+ }
+ const p=sourcePage(['件','乙件']),run=shell(p.body).at('drawingSourceList')
+ await run('sourcePrepare',{name:'件',sheet:'A0'})
+ p.dots[0].checked=false;p.dots[1].checked=true
+ await assert.rejects(run('sourceConfirm',{name:'件'}),/选择已变化/)
+ assert.equal(p.log.create,0)
+ await assert.rejects(shell(p.body).at('partList')('sourcePrepare',{name:'件',sheet:'A3'}),/不支持/)
+})
+test('a result is offered again until the worker takes it',async()=>{
+ for(const [answers,ok,n] of [[[true],true,1],[[null,'throw',true],true,3],[[null,null,null,null,true],false,4]]){
+  const seen=[],a=[...answers]
+  const ctx={URL,setTimeout:f=>setImmediate(f),chrome:{runtime:{id:'x',sendMessage:async m=>{seen.push(plain(m));const v=a.shift();if(v==='throw')throw Error('gone');return v}}}}
+  vm.createContext(ctx);vm.runInContext(read('pages.js')+';this.done=cbDone',ctx)
+  assert.equal(await ctx.done('7',{ok:true}),ok)
+  assert.equal(seen.length,n)
+  assert.ok(seen.every(m=>m.route==='done/7'&&m.result.ok))
+ }
 })
 test('a job fits only its own page',()=>{
  const {ctx}=shell(h('body')),have={surface:'cad',page:{kind:'part',id:'1'},document:'d1'}
@@ -152,6 +203,14 @@ test('library: cancel closes without a confirm, and reopening allows a new one',
  await assert.rejects(run('libraryConfirm',{names:['件']}),/未打开/)
  assert.equal(p.log.confirm,0)
 })
+test('an open library dialog allows a page reload only after its confirm',async()=>{
+ const p=libraryPage([['件']]),run=shell(p.body).at('assembly','5')
+ await run('libraryOpen');await run('librarySet',{names:['件']})
+ await assert.rejects(run('reload'),/已有打开/)
+ await run('libraryConfirm',{names:['件']})
+ assert.equal((await run('status')).open,true)
+ assert.equal((await run('reload')).go,'reload')
+})
 test('operations are fixed and tied to their page kind',async()=>{
  const p=listPage(['件']),{at}=shell(p.body)
  for(const op of ['eval','constructor','__proto__','delete'])await assert.rejects(at('partList')(op),/未开放/)
@@ -160,6 +219,49 @@ test('operations are fixed and tied to their page kind',async()=>{
  await assert.rejects(at('partList')('reload'),/不支持/)
  assert.deepEqual(plain((await at('partList')('goto',{to:{kind:'part',id:'3'}})).go),{kind:'part',id:'3'})
  await assert.rejects(at('partList')('goto',{to:{kind:'part',id:'https://x'}}))
+})
+
+// Background clock: frames and size notices for a hidden CAD page only
+function clockPage(){
+ let on,t=0
+ const doc={hidden:true,addEventListener:(n,f)=>{on=f}}
+ class HTMLElement{constructor(w,h){this.w=w;this.h=h;this.isConnected=true}get offsetWidth(){return this.w}get offsetHeight(){return this.h}get clientWidth(){return this.w}get clientHeight(){return this.h}getClientRects(){return this.w||this.h?[1]:[]}}
+ const made=[]
+ class ResizeObserver{constructor(f){this.f=f;made.push(this);this.els=new Set()}observe(e){this.els.add(e)}unobserve(e){this.els.delete(e)}disconnect(){this.els.clear()}}
+ const frames=[]
+ const ctx={document:doc,HTMLElement,ResizeObserver,DOMRectReadOnly:class{constructor(x,y,width,height){Object.assign(this,{x,y,width,height})}},WeakRef,Map,Set,Array,Number,Math,parseFloat,console,
+  devicePixelRatio:2,performance:{now:()=>t},getComputedStyle:()=>({display:'block',paddingLeft:'3px',paddingTop:'0px',paddingRight:'3px',paddingBottom:'0px'}),
+  requestAnimationFrame:f=>frames.push(f),cancelAnimationFrame:()=>{},location:{origin:'https://cad-aps2.crowncad.com',pathname:`/cad/workspace/p/${'a'.repeat(24)}/d/${'b'.repeat(24)}`,ancestorOrigins:['https://v2.bell-lab.com']}}
+ ctx.window=ctx
+ vm.createContext(ctx);vm.runInContext(read('frames-main.js'),ctx)
+ return {ctx,doc,made,HTMLElement,pulse:(ms=200)=>{t+=ms;on()}}
+}
+test('a hidden page still learns the sizes of its lists, once per change',()=>{
+ const p=clockPage(),got=[],list=new p.HTMLElement(100,40),gone=new p.HTMLElement(5,5)
+ const o=new p.ctx.ResizeObserver(function(entries,me){assert.equal(me,o);assert.equal(this,o);got.push(...entries.map(e=>[e.target,e.contentRect.width,e.contentRect.height,e.borderBoxSize[0].inlineSize]))})
+ o.observe(list);o.observe(gone);o.unobserve(gone)
+ p.pulse();p.pulse()
+ assert.deepEqual(got,[[list,94,40,100]])
+ list.h=70;p.pulse()
+ assert.deepEqual(got[1],[list,94,70,100])
+ list.w=list.h=0;p.pulse();p.pulse()
+ assert.equal(got.length,3);assert.equal(got[2][1],0)
+ o.disconnect();list.w=9;p.pulse()
+ assert.equal(got.length,3)
+})
+test('a visible page is left to the browser',()=>{
+ const p=clockPage(),got=[],e=new p.HTMLElement(10,10),o=new p.ctx.ResizeObserver(x=>got.push(...x))
+ o.observe(e);p.doc.hidden=false;p.pulse()
+ assert.equal(got.length,0)
+ // What the browser itself reported is not repeated when the page goes to the background.
+ p.made[0].f([{target:e}],p.made[0]);p.doc.hidden=true;p.pulse()
+ assert.equal(got.length,1)
+ let ran=0;p.ctx.requestAnimationFrame(()=>ran++);p.pulse()
+ assert.equal(ran,1)
+ // One observer that fails does not stop the others.
+ const bad=new p.ctx.ResizeObserver(()=>{throw Error('x')}),e2=new p.HTMLElement(3,3);bad.observe(e2)
+ p.ctx.console={error:()=>{}};e.h=11;p.pulse()
+ assert.equal(got.length,2)
 })
 
 // Worker

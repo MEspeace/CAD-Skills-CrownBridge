@@ -6,9 +6,10 @@ from crown import require
 from bench_native import c,action,number,confirmable,dialog,fields
 from bell_fit import inspect,one,page as page_text
 from bridge_only import surface
-from bridge_series import now
+from bridge_series import now,Disconnected
+from fastlink import NotDelivered
 from assembly_series import Trial
-from bell_pages import Stop
+from bell_pages import Stop,in_front
 from part_series import SplitRun
 from split_job import matches,combined,offsets,judge,read_mass
 
@@ -94,7 +95,17 @@ class SplitAssembly(Trial):
         self.send(c(name,160,nth=0,guard='tab-item'))
     # Tree
     def rendered(self):
-        rows=self.a.send({'do':'assemblyInfo'})['instances']
+        got=self.a.send({'do':'assemblyInfo'})
+        # The count comes before the names, and in the background they need the extension's own clock.
+        end=now()+20
+        while got.get('assembly') and not got['instances']:
+            if now()>end:
+                if got.get('visibility')!='hidden':break
+                in_front(self.a)     # the last resort
+                end=now()+20
+            time.sleep(.5)
+            got=self.a.send({'do':'assemblyInfo'})
+        rows=got['instances']
         names=[label(r) for r in rows]
         require(len(set(names))==len(names),'实例名称重复 '+str(names))
         return dict(zip(names,rows))
@@ -179,6 +190,10 @@ class SplitAssembly(Trial):
         got=self.instances()
         if got==set(self.refs):return False
         if got:raise Stop('装配中只有部分或其他实例，未继续调入 '+str(sorted(got)))
+        # No names is not yet empty: the page also gives the number of instances.
+        info=self.a.send({'do':'assemblyInfo'})
+        if info.get('assembly') or info['instances']:raise Stop('装配中已有 '+str(info.get('assembly'))+' 个实例，但名称没有显示，未再次调入。请刷新后用 --resume 继续')
+        self.mark('insert.empty',count=info.get('assembly'))
         return True
     def insert(self):
         kind,ref=self.pages.at
@@ -198,7 +213,18 @@ class SplitAssembly(Trial):
             self.changed=True
             self.mark('insert.confirm',names=names,attempt=attempt)
             shell('libraryConfirm',names=names)
-            self.until(lambda:not shell('status')['open'],'调入对话框未关闭，结果不明',90,.5)
+            def closed_now():
+                # Keep the CAD frame awake: Bell closes the dialog only after an answer from it.
+                try:self.a.send({'do':'assemblyInfo'})
+                except (NotDelivered,Disconnected):pass
+                return not shell('status')['open']
+            try:self.until(closed_now,'',90,.5)
+            except TimeoutError:
+                # Seen in run 6701: both instances had arrived, only the dialog stayed in the hidden tab.
+                self.mark('insert.dialog_open')
+                self.reload()
+                if self.missing():raise Stop('调入对话框未关闭，重载后装配仍为空。请稍后核对，再用 --resume 继续') from None
+                break
             closed=now()
             # The two instances may arrive one after the other, so a part of the set is not final here.
             try:self.until(lambda:self.instances()==set(self.refs),'',30,.5)

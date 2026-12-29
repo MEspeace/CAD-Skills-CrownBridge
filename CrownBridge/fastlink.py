@@ -3,8 +3,9 @@ import hmac,json,os,queue,re,uuid,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 
-VERSIONS=('0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1')
-KINDS={'part':True,'assembly':True,'partList':False,'assemblyList':False}
+VERSIONS=('0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.7.9')
+KINDS={'part':True,'assembly':True,'partList':False,'assemblyList':False,
+       'drawing':True,'drawingList':False,'drawingSourceList':False}
 PORT=18763     # fixed in the extension; only tests use another one
 LIVE=3.0       # a page polls about once a second
 CROWDED=10.0   # how long two copies of one page may overlap, e.g. around a reload
@@ -109,7 +110,13 @@ class Session:
                     if have is None:return
                     if 'page' not in have or have.get('surface') not in ('cad','shell'):return self.send_error(400)
                     link.see(have)
-                    return self.reply(link.offer(have))
+                    job=link.offer(have)
+                    try:self.reply(job)
+                    except ConnectionError:
+                        # Chrome restarts the extension worker now and then. The body never left,
+                        # so nothing was executed and the next poll may have the job (run 6701).
+                        if job:link.take_back(job)
+                    return
                 with link.lock:
                     held=link.outstanding
                     if held and self.path=='/return/'+held['id']:
@@ -179,6 +186,12 @@ class Session:
                 if left<=0:break
                 self.cond.wait(min(left,.3))
         return None
+    def take_back(self,job):
+        with self.cond:
+            if self.outstanding is job and not self.failed:
+                self.outstanding=None
+                self.pending=job
+                self.cond.notify_all()
     def wait_worker(self,other_than=None,timeout=30):
         """The extension's own worker, as {id, version}. Optionally a newly started one."""
         end=time.monotonic()+timeout

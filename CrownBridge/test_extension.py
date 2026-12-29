@@ -16,7 +16,7 @@ class Extension(unittest.TestCase):
         self.assertNotIn('permissions',m)
         self.assertEqual(m['host_permissions'],['http://127.0.0.1/*','https://v2.bell-lab.com/*'])
         urls={u for s in m['content_scripts'] for u in s['matches']}
-        self.assertEqual(urls,{'https://cad-aps2.crowncad.com/cad/workspace/p/*','https://v2.bell-lab.com/solidworks/*','https://v2.bell-lab.com/assembly/*'})
+        self.assertEqual(urls,{'https://cad-aps2.crowncad.com/cad/workspace/p/*','https://v2.bell-lab.com/solidworks/*','https://v2.bell-lab.com/assembly/*','https://v2.bell-lab.com/drawing/*'})
         # Every script that runs in the CAD frame checks that Bell embeds it.
         for f in ('client.js','frames-main.js','capabilities-main.js'):
             self.assertRegex((HERE/'extension-template'/f).read_text(encoding='utf8'),r"ancestorOrigins\[0\]\s*!==\s*'https://v2\.bell-lab\.com'")

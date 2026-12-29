@@ -27,8 +27,12 @@ def digest(path):
     for p in json.loads(path.read_text(encoding='utf-8-sig'))['parts']:h.update((path.parent/p['calls']).read_bytes())
     return h.hexdigest()
 
-def run(path,folder,resume=False,parts=None,assemble=True,use=None,pace=.32,back=False):
+def run(path,folder,resume=False,parts=None,assemble=True,use=None,pace=.32,back=False,drawing=False):
     job=load_job(path)
+    require(not drawing or assemble and not parts,'--drawing 在装配通过之后画图，不能与只做零件同时用')
+    if drawing:
+        from drawing_plan import plans
+        sheets=plans(job)   # a part too large for any sheet stops here, before the first write
     folder=Path(folder)
     require(.25<=pace<=1,'pace 应在 0.25 至 1 之间')
     require(set(parts or ())<=set(job['parts']),'未知零件 id')
@@ -68,6 +72,12 @@ def run(path,folder,resume=False,parts=None,assemble=True,use=None,pace=.32,back
             pages.cad('assembly',ref,job['name'])
             Assembly(link,folder,pages,job,state).execute()
             print('PASS',job['name'],round(now()-link.t0,1),'秒',flush=True)
+            if drawing:
+                from drawing_run import draw
+                own=folder/'drawing'
+                own.mkdir(exist_ok=True)
+                draw(link,Pages(link,State(own/'state.json',digest(path)),log).starting(pages.at),own,sheets,log)
+                print('PASS',len(sheets),'张工程图',round(now()-link.t0,1),'秒',flush=True)
             if back:pages.go('partList')   # everything is saved and verified by now
         except (Exception,KeyboardInterrupt) as err:
             log('stopped',error=(str(err) or type(err).__name__)[:500])
@@ -82,8 +92,9 @@ if __name__=='__main__':
     p.add_argument('--part',action='append',help='只做指定 id 的零件，不装配。可重复')
     p.add_argument('--parts-only',action='store_true',help='只做零件')
     p.add_argument('--use',action='append',default=[],metavar='文件名=ID',help='使用已有的贝尔文件，不新建。空零件会建模，完成的零件会核对')
+    p.add_argument('--drawing',action='store_true',help='装配通过后，再给每个零件画一张带尺寸的工程图')
     p.add_argument('--back',action='store_true',help='通过后回到三维设计列表，便于接着运行下一个任务')
     p.add_argument('--pace',type=float,default=.32)
     o=p.parse_args()
-    try:run(o.job,o.folder,o.resume,o.part,not (o.part or o.parts_only),dict(v.rsplit('=',1) for v in o.use),o.pace,o.back)
-    except Stop as err:raise SystemExit('已停止，未重复任何提交：'+str(err))
+    try:run(o.job,o.folder,o.resume,o.part,not (o.part or o.parts_only),dict(v.rsplit('=',1) for v in o.use),o.pace,o.back,o.drawing)
+    except (ValueError,Stop) as err:raise SystemExit('已停止，未重复任何提交：'+str(err))

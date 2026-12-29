@@ -51,7 +51,7 @@ async function poll(){
       if(!document.hidden || job.instance!==instance ||
          !document.body.innerText.includes('抱歉，当前服务器连接丢失。'))throw Error('No confirmed disconnect on this hidden document')
       refresh=true
-      result={ok:true,version:'0.6.1',reloading:true}
+      result={ok:true,version:'0.7.9',reloading:true}
     }else if(job.action==='openKnown'){
       const ids={test:'__PART__',assembly58:'__ASSEMBLY__',drawing59:'__DRAWING__'}
       returnToTest=job.target==='test' && job.allowVisible===true && cbScope?.hidden===false
@@ -62,7 +62,7 @@ async function poll(){
       const url=new URL(location.href)
       url.pathname=url.pathname.replace(/[^/]+$/,ids[job.target])
       nextDocument=url
-      result={ok:true,version:'0.6.1',opening:job.target}
+      result={ok:true,version:'0.7.9',opening:job.target}
     }else{
       cbValidate()
       running=true
@@ -73,7 +73,7 @@ async function poll(){
     Object.assign(result,{instance,saveEpoch:ack,frameTicks:ticks,doc:location.pathname.split('/').pop(),visibility:document.visibilityState,hasFocus:document.hasFocus()})
    }catch(e){result={ok:false,error:e.message}}
    finally{cbScope=null;running=false}
-   await chrome.runtime.sendMessage({route:'done/'+job.id,result})
+   await cbDone(job.id,result)
    if(refresh){location.reload();return}
    if(nextDocument && (returnToTest || (document.hidden && !document.hasFocus()))){location.replace(nextDocument.href);return}
   }catch{

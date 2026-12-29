@@ -20,7 +20,7 @@ def step(action='read', **kw):
     s = json.loads(p.stdout)
     if not s.get('ok'):
         raise RuntimeError(s.get('error'))
-    require(s.get('version') in ('0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1'),'请重新加载扩展及 CAD 页')
+    require(s.get('version') in ('0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.7.9'),'请重新加载扩展及 CAD 页')
     if action=='read' and s['version']=='0.5.0' and s.get('mm') and not s.get('dialog'):
         live=step('native',do='state')
         tree=live.get('tree',[])

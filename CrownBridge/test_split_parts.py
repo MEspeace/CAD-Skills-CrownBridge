@@ -355,7 +355,11 @@ class Command(unittest.TestCase):
             def __exit__(self,*a):pass
         class P:
             def __init__(self,link,state,mark):self.state=state
+            at=('assembly','9')
             def attach(self):calls.append('attach')
+            def starting(self,at):
+                self.at=at
+                return self
             def file(self,kind,name):
                 slot=self.state.file(name)
                 if not slot.get('id'):
@@ -390,6 +394,18 @@ class Command(unittest.TestCase):
         self.assertEqual(self.go(d,parts=['rod'],assemble=False,use={self.R:'77'}),['attach',('build','cylinder',self.R)])
         # Without the flange there is no assembly.
         self.assertNotIn('assemble',self.go(folder(self)/'y',parts=['rod']))
+    def test_drawings_follow_the_assembly(self):
+        import drawing_run
+        def draw(link,pages,folder,todo,log):self.drawn=(folder.name,[p['name'] for p in todo.values()],pages.at)
+        self.drawn=None
+        d=folder(self)/'x'
+        with patch.object(drawing_run,'draw',draw):
+            self.assertEqual(self.go(d,drawing=True)[-1],'assemble')
+            self.assertEqual(self.drawn[:2],('drawing',[self.F,self.R]))
+            self.drawn=None
+            self.assertEqual(self.go(folder(self)/'y',drawing=True,fail='assembly')[-1],'stop')
+        self.assertIsNone(self.drawn)
+        with self.assertRaisesRegex(ValueError,'--drawing'):split_run.run(JOB,folder(self)/'z',parts=['rod'],drawing=True)
     def test_new_folder_and_resume_are_explicit(self):
         d=folder(self)
         with self.assertRaisesRegex(ValueError,'没有可继续'):split_run.run(JOB,d/'x',resume=True)

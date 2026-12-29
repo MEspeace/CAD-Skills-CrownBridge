@@ -20,7 +20,7 @@ def native_features(s):
 
 def read_model():
     initial=ready()
-    require(initial['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1') and initial['bodies']==1,'缺少单实体或扩展版本不匹配')
+    require(initial['version'] in ('0.4.0','0.4.1','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.7.9') and initial['bodies']==1,'缺少单实体或扩展版本不匹配')
     features=native_features(initial)
     if '质量属性' not in initial['tools']:
         select('评估')
