@@ -106,6 +106,7 @@ def main(argv=None):
     p.add_argument('--bore',type=float,default=24)
     p.add_argument('--resume',action='store_true',help='继续停下的贝尔部分，尺寸以已有任务为准')
     p.add_argument('--prepare-only',action='store_true',help='只做到生成贝尔任务')
+    p.add_argument('--drawing',action='store_true',help='通过后再给两个齿轮各画一张带尺寸的工程图')
     p.add_argument('--back',action='store_true',help='通过后回到三维设计列表')
     p.add_argument('--cad-skills',help='CAD-Skills 的 scripts\\gear 文件夹')
     p.add_argument('--solidworks',help='SolidWorks 安装文件夹')
@@ -120,7 +121,7 @@ def main(argv=None):
     if o.prepare_only:return
     from split_run import run
     # A run that stopped before its result folder existed starts, any other one continues.
-    run(job,result,resume=o.resume and (result/'state.json').is_file(),back=o.back)
+    run(job,result,resume=o.resume and (result/'state.json').is_file(),back=o.back,drawing=o.drawing)
 
 if __name__=='__main__':
     from bell_pages import Stop

@@ -1,5 +1,5 @@
 """Offline tests of job routing: a job reaches only the page it names. Uses a free port, not 18763."""
-import json,socket,tempfile,threading,time,unittest,urllib.error,urllib.request,uuid
+import json,socket,struct,tempfile,threading,time,unittest,urllib.error,urllib.request,uuid
 from pathlib import Path
 from unittest.mock import patch
 import fastlink
@@ -52,6 +52,21 @@ class Routing(unittest.TestCase):
         for want,who in [(dict(surface='cad',kind='part',id='1'),'part1'),(dict(surface='shell',kind='part',id='1'),'shell1'),(dict(surface='cad',kind='assembly',id='1',document=DOC),'asm1')]:
             self.assertEqual(self.s.call(page=want)['who'],who)
         self.assertEqual({k:len(v) for k,v in self.got.items()},dict(part1=1,part2=0,asm1=1,shell1=1))
+    def test_job_for_a_broken_connection_goes_to_the_next_poll(self):
+        have=poll('part','1')
+        body=json.dumps(have).encode()
+        dead=socket.create_connection(('127.0.0.1',fastlink.PORT))
+        dead.sendall(b'POST /next HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer k\r\nContent-Length: %d\r\n\r\n'%(fastlink.PORT,len(body))+body)
+        time.sleep(.15)
+        # Closed with a reset, as when Chrome stops the extension worker.
+        dead.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,struct.pack('hh',1,0))
+        dead.close()
+        self.s.allow('part','1')
+        threading.Timer(.4,self.tab,('part1',have)).start()
+        start=time.monotonic()
+        self.assertEqual(self.s.call(page=dict(surface='cad',kind='part',id='1'))['who'],'part1')
+        self.assertLess(time.monotonic()-start,5)
+        self.assertEqual(len(self.got['part1']),1)
     def test_no_target_or_no_permission_sends_nothing(self):
         self.tab('part1',poll('part','1'))
         with self.assertRaisesRegex(RuntimeError,'未指定目标'):self.s.call()

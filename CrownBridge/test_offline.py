@@ -61,7 +61,7 @@ class Fresh(unittest.TestCase):
         self.assertEqual((ext/'key.js').read_bytes(),key)
         self.assertEqual(json.loads((ext/'target.json').read_text()),dict(document=IDS[2],model=IDS[0]))
         self.assertTrue((ext/'pages.js').is_file())
-        self.assertEqual(json.loads((ext/'manifest.json').read_text(encoding='utf8'))['version'],'0.6.1')
+        self.assertEqual(json.loads((ext/'manifest.json').read_text(encoding='utf8'))['version'],'0.7.9')
     def test_powershell_5_reads_utf8(self):
         self.assertTrue((HERE/'Invoke-BellAssembly.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
     def test_transport(self):

@@ -13,11 +13,11 @@ const cadNative = (() => {
   const fail=m=>{throw Error(m)}
   const pause=t=>cbWait(t)
   const safe=e=>!e.closest('a,iframe,script,style,link,input[type=file],input[type=password],.coeditor-panel,.comment-panel')&&(!e.matches('input')||['number','text','checkbox','radio','range'].includes(e.type))
-  const brief=e=>[id(e),e.tagName,e.id||'',cls(e),tip(e),own(e),e instanceof HTMLInputElement?(e.type==='checkbox'||e.type==='radio'?e.checked:e.value.slice(0,55)):'',e.disabled?'disabled':e.readOnly?'readonly':'',rect(e)]
+  const brief=e=>[id(e),e.tagName,e.id||'',cls(e),tip(e),own(e),e instanceof HTMLInputElement?(e.type==='checkbox'||e.type==='radio'?e.checked:e.value.slice(0,55)):e instanceof HTMLTextAreaElement?e.value.slice(0,120):'',e.disabled?'disabled':e.readOnly?'readonly':'',rect(e)]
   function find(j){
     let list=[]
     if(j.ref)list=[nodes.get(j.ref)?.deref()].filter(vis)
-    else if(j.cmd)list=all('[id]').filter(e=>e.id===j.cmd&&/^(tool-item-Cmd|button|variableInputNumber|dialogCheckbox|dialogQueryList)/.test(e.id))
+    else if(j.cmd)list=all('[id]').filter(e=>e.id===j.cmd&&/^(tool-item-(Cmd|Drawing|ZoomToFitFor)|button|variableInputNumber|dialogCheckbox|dialogQueryList|richText$)/.test(e.id))
     else if(j.label){
       list=all('#app *,body .el-popper *,body .el-message-box *,body .el-dialog *').filter(e=>own(e)===j.label)
       if(!list.length)list=all('[title],[alt],[aria-label]').filter(e=>tip(e)===j.label)
@@ -47,9 +47,18 @@ const cadNative = (() => {
       canvas:all('canvas').map(brief).slice(0,10)
     }
   }
+  let last=[0,0]
   function event(e,t,x,y,j){
     let r=e.getBoundingClientRect()
-    const opts={view:window,bubbles:!/(enter|leave)$/.test(t),cancelable:true,composed:true,clientX:r.x+x,clientY:r.y+y,button:j.button||0,buttons:t.endsWith('down')?1:0,ctrlKey:!!j.ctrl,shiftKey:!!j.shift,detail:t==='dblclick'?2:1,pointerType:'mouse',pointerId:1,isPrimary:true}
+    const opts={view:window,bubbles:!/(enter|leave)$/.test(t),cancelable:true,composed:true,clientX:r.x+x,clientY:r.y+y,screenX:window.screenX+r.x+x,screenY:window.screenY+r.y+y,button:j.button||0,buttons:t.endsWith('down')?1:0,ctrlKey:!!j.ctrl,shiftKey:!!j.shift,detail:t==='dblclick'?2:1,pointerType:'mouse',pointerId:1,isPrimary:true}
+    // A drawing ignores a pointer that did not move, so give the distance as a real mouse does.
+    const at=[opts.clientX,opts.clientY]
+    if(/move$/.test(t)){
+      opts.movementX=at[0]-last[0]||1;opts.movementY=at[1]-last[1]||1
+      if(t==='pointermove')opts.button=-1
+    }
+    if(!t.startsWith('pointer'))last=at
+    if(t.startsWith('pointer'))opts.coalescedEvents=[new PointerEvent(t,opts)]
     e.dispatchEvent(t.startsWith('pointer')?new PointerEvent(t,opts):t==='wheel'?new WheelEvent(t,{...opts,deltaY:j.dy}):new MouseEvent(t,opts))
   }
   const key=(e,k,ctrl=false)=>{
@@ -89,6 +98,11 @@ const cadNative = (() => {
       const rows=all('*',root[0]).filter(safe).filter(e=>own(e)||e.getAttribute('title')||/arrow|expand|plus|minus|caret|toggle|collapse|switch/i.test(cls(e))).map(brief)
       return {count:rows.length,rows:rows.slice(j.offset||0,(j.offset||0)+140),scroll:box?[box.scrollTop,box.clientHeight,box.scrollHeight].map(Math.round):null}
     }
+    if(j.do==='noteText'){
+      const box=all('#richText')
+      if(box.length!==1)fail('文字编辑框数量 '+box.length)
+      return {text:box[0].value}
+    }
     if(j.do==='documents'){
       if(panels().some(e=>e.classList.contains('command-panel'))||document.body.innerText.includes('正在草图'))fail('有未完成的建模命令')
       const target=all('canvas').sort((a,b)=>b.clientWidth-a.clientWidth)[0]
@@ -99,7 +113,7 @@ const cadNative = (() => {
     }
     if(j.do==='page')return {page:document.body.innerText.slice(0,5400),panels:panels().map(brief).slice(-15)}
     if(j.do==='list'){
-      const pools={tools:'[id^=tool-item-],.tab-item,.tool-item-menu,.menu-arrow,.tool-menu-item,.tool-menu-item > *,[title]',tree:'.feature-title,.feature-item,.feature-content,.feature-list .arrow-button,.header-left,.entity-title,.list-collapsible [title]',fields:'input,textarea,.el-checkbox,.el-radio,.el-select,.el-select-dropdown__item',panels:'.command-panel *,.modal-content *,.el-message-box *,.el-popper *',view:'canvas,.work-area *,[id^=workArea] *',labels:'#app *,body .el-popper *,body .el-message-box *',actions:'button,[role=button],.menu-item,.tool-item,.sub-menu-li,[title]'}
+      const pools={tools:'[id^=tool-item-],.tab-item,.tool-item-menu,.menu-arrow,.tool-menu-item,.tool-menu-item > *,[title]',tree:'.feature-title,.feature-item,.feature-content,.feature-list .arrow-button,.header-left,.entity-title,.list-collapsible [title]',fields:'input,textarea,.el-checkbox,.el-radio,.el-select,.el-select-dropdown__item',panels:'.command-panel *,.modal-content *,.el-message-box *,.el-popper *',view:'canvas,.work-area *,[id^=workArea] *',editors:'[contenteditable],textarea,[class*=editor],[class*=ql-]',labels:'#app *,body .el-popper *,body .el-message-box *',actions:'button,[role=button],.menu-item,.tool-item,.sub-menu-li,[title]'}
       if(!Object.hasOwn(pools,j.group))fail('范围无效')
       let list=all(pools[j.group]).filter(safe)
       if(j.words?.length)list=list.filter(e=>j.words.some(w=>(own(e)+' '+tip(e)+' '+cls(e)+' '+e.id).includes(w)))
@@ -151,6 +165,15 @@ const cadNative = (() => {
         if(!e.matches('.base-virtual-scroller')||!e.closest('.command-panel')||!Number.isFinite(j.top)||j.top<0||j.top>50000)fail('Invalid picker scroll')
         e.scrollTop=j.top
         e.dispatchEvent(new Event('scroll'))
+      }else if(j.do==='sheetText'){
+        // The text of a drawing note, or the few symbols allowed around a measured dimension.
+        const ok=e.id==='richText'?/^[- A-Za-z0-9_.,:;()=+*\/°×±αβγ\u3001\u3002\uff08\uff09\uff0c\uff1a\uff1b\u4e00-\u9fff\n]{1,400}$/:/^dialogTextInput\d+$/.test(e.id)?/^(\d{1,3}×)?(<FDIA>)?<DIM>$/:null
+        if(!ok||!(e instanceof HTMLTextAreaElement)||e.readOnly||typeof j.value!=='string'||!ok.test(j.value))fail('只可写入注释或尺寸符号')
+        e.focus({preventScroll:true})
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,j.value)
+        e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:j.value}))
+        e.dispatchEvent(new Event('change',{bubbles:true}))
+        if(e.id!=='richText')e.blur()
       }else if(j.do==='number'){
         if(!e.matches('input[type=text],input[type=number],input:not([type])')||e.readOnly||typeof j.value!=='number'||!Number.isFinite(j.value)||Math.abs(j.value)>10000)fail('只可写入尺寸值')
         e.focus({preventScroll:true})
@@ -190,6 +213,6 @@ const cadNative = (() => {
       if(job.steps.length>12)fail('批次过长')
       for(const [i,op] of job.steps.entries())result=await one(op,i===job.steps.length-1)
     }else result=await one(job)
-    return {version:'0.6.1',commitBodyName:true,...result}
+    return {version:'0.7.9',commitBodyName:true,...result}
   }
 })()

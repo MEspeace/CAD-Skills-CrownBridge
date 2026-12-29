@@ -12,6 +12,7 @@ The Bell education platform (`v2.bell-lab.com`) embeds the web version of CrownC
 
 - **A pair of helical gears.** One part file per gear, then centre distance and gear mate in an assembly. It turns the pair, checks interference, saves, reopens and checks again.
 - **A flange and a rod.** Two part files, mated on one axis with a 13 mm face distance.
+- **Drawings.** With `--drawing`, one dimensioned 1:1 sheet per part in Bell's 工程图绘制. A dimension is placed only when the value measured by the page equals the one in the job.
 
 Gears can go to Bell directly, or be built, mated and checked in local SolidWorks first. Only a passed check is handed on.
 
@@ -45,13 +46,21 @@ Keep exactly one Bell tab open, on the 三维设计 (part) list. The number is p
 py -3.10 -X utf8 -B -u .\gear_run.py 7001 --teeth 24 --module 3 --helix 15 --width 24 --bore 24
 ```
 
-Add `--via solidworks` to check the pair in SolidWorks first. Close your own SolidWorks before that. A run is complete only when it prints `PASS`, usually after 6 to 10 minutes. To continue a stopped run, return to the part list and use:
+Add `--via solidworks` to check the pair in SolidWorks first. Close your own SolidWorks before that. The Bell tab may stay in the background or minimized during a run. A run is complete only when it prints `PASS`, usually after 6 to 10 minutes. To continue a stopped run, return to the part list and use:
 
 ```powershell
 py -3.10 -X utf8 -B -u .\gear_run.py 7001 --resume
 ```
 
-Every run creates two parts and one assembly in your Bell account. The script never deletes files.
+Add `--drawing` to either assembly command to draw the parts afterwards. For parts that exist already:
+
+```powershell
+py -3.10 -X utf8 -B -u .\drawing_run.py ..\Gear\job-7001.json ..\Flange\benchmark\drawing-7001
+```
+
+Tolerances, surface finish, material and technical notes are left to you. Gear teeth are drawn as cut, not in the simplified form of the standard.
+
+Every run creates two parts and one assembly in your Bell account, and two drawings with `--drawing`. The script never deletes files.
 
 ## Limits
 

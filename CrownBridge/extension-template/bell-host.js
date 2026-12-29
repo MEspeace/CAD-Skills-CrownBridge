@@ -29,8 +29,8 @@
       }catch(e){result={ok:false,error:e.message}}
       const go=result.go
       delete result.go
-      Object.assign(result,{version:'0.6.1',instance:id,visibility:document.visibilityState})
-      await chrome.runtime.sendMessage({route:'done/'+req.id,result})
+      Object.assign(result,{version:'0.7.9',instance:id,visibility:document.visibilityState})
+      await cbDone(req.id,result)
       if(go==='reload')location.reload()
       else if(go)location.assign(cbUrl(go))
       if(go)await sleep(1500)

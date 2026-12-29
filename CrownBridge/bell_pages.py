@@ -8,11 +8,23 @@ from bridge_series import now
 from assembly_series import Link
 from fastlink import NotDelivered,Session
 
-LIST={'part':'partList','assembly':'assemblyList'}
-LOADING=r'正在加载|正在构建场景|打开模型|正在连接'
+LIST={'part':'partList','assembly':'assemblyList','drawing':'drawingList'}
+LOADING=r'加载模型中|正在加载|正在构建场景|打开模型|正在连接'
 # Pages took 10 to 52 s. Run 6304 stayed at 9% for good. On a slow server a reload only starts
 # the waiting again, so every try gets more time.
 LOAD_LIMITS=(60,90,120)
+
+def in_front(link,seconds=900):
+    """Wait for the user to show the Bell tab. Only for a list that stays undrawn in the background: such
+    an assembly with parts looks empty (run 6701 inserted them a second time). Since 0.7.9 the extension
+    gives a hidden page the size notices its lists wait for, so this should not be needed."""
+    end=now()+seconds
+    told=False
+    while link.send().get('visibility')=='hidden':
+        if not told:print('贝尔页面在后台没有显示出列表，请把标签页切到前台。程序会自己接着做',flush=True)
+        told=True
+        if now()>end:raise Stop('贝尔标签页一直在后台，没有继续。切到前台后用 --resume 继续')
+        time.sleep(1)
 
 class Stop(RuntimeError):
     """The state in Bell needs a look by a person. Nothing was repeated."""
@@ -68,18 +80,22 @@ class Pages:
             if value:return value
             if now()>end:raise TimeoutError(label)
             time.sleep(every)
+    def starting(self,at):
+        """Go on from the page where another set of steps ended."""
+        self.at=at
+        return self
     def attach(self):
         """Start from the user's one open Bell page, and leave a design page alone unless it is ours."""
         def seen():
             live=self.link.live('shell')
             return live if live else None
-        self.until(seen,'没有连接到贝尔页面。请打开三维设计列表，并确认扩展为 0.6.0 或更高',30)
+        self.until(seen,'没有连接到贝尔页面。请打开三维设计列表，并确认扩展为 0.7.9 或更高',30)
         time.sleep(1.2)   # let a second tab report as well
         live=list(self.link.live('shell').values())
         ours={f.get('id') for f in self.state.data['files'].values()}-{None}
         good=[r for r in live if r['kind'] in LIST.values() or r['id'] in ours]
         if len(live)!=1 or not good:
-            raise Stop('请只保留一个贝尔页面，并停在三维设计或三维装配的列表页。当前 '+str([r['kind'] for r in live]))
+            raise Stop('请只保留一个贝尔页面，并停在三维设计、三维装配或工程图的列表页。当前 '+str([r['kind'] for r in live]))
         self.link.allow(good[0]['kind'],good[0]['id'])
         self.at=(good[0]['kind'],good[0]['id'])
     def shell_ready(self,kind,ref,old=()):
@@ -147,9 +163,11 @@ class Pages:
             self.state.note(name,kind=kind,sent=True)
             self.mark('file.create',name=name)
             self.link.shell('createConfirm',LIST[kind],name=name)
-        # The page leaves by itself. The same script instance may stay when the site only swaps the view.
+        return self.follow(kind,name,old)
+    def follow(self,kind,name,old):
+        """The page leaves by itself. The same script instance may stay when the site only swaps the view."""
         def opened():
-            ids={ref for _,_,ref in seen()-old}
+            ids={r['id'] for i,r in self.link.live('shell',kind).items() if (i,r['kind'],r['id']) not in old}
             require(len(ids)<2,'同时打开了多个文件页面')
             return ids.pop() if ids else None
         ref=self.until(opened,'文件页面未打开，创建结果不明。请核对列表',90)
@@ -158,11 +176,34 @@ class Pages:
         self.state.note(name,kind=kind,id=ref)
         self.mark('file.opened',name=name,page=ref)
         return ref
+    def drawing(self,name,sheet):
+        """Open this run's drawing of a part, creating it once from the saved part. It gets the part's name."""
+        slot=self.state.file(name)
+        if slot.get('id'):
+            self.go('drawing',slot['id'])
+            return slot['id']
+        self.go('drawingList')
+        found=self.count('drawing',name)
+        old={(i,r['kind'],r['id']) for i,r in self.link.live('shell','drawing').items()}
+        if slot.get('sent'):
+            if found!=1:raise Stop(f'“{name}”的工程图已提交创建一次，列表中现有 {found} 个。请核对后使用新的结果目录')
+            self.link.shell('open','drawingList',name=name,by='edit')
+        else:
+            if found:raise Stop(f'“{name}”已有工程图。请先在工程图列表中给它改名或删除')
+            self.go('drawingSourceList')
+            self.until(lambda:not self.link.shell('status','drawingSourceList')['spinning'],'零件列表未加载',30,.5)
+            got=self.link.shell('sourcePrepare','drawingSourceList',name=name,sheet=sheet)
+            require(got['name']==name and got['sheet']==sheet,'选择的零件或图幅不符')
+            self.state.note(name,kind='drawing',sheet=sheet,sent=True)
+            self.mark('file.create',name=name,sheet=sheet)
+            self.link.shell('sourceConfirm','drawingSourceList',name=name)
+        return self.follow('drawing',name,old)
     # CAD frame
     def cad_ready(self,kind):
         s=self.link.send()
         ok=s['canvas'] and not re.search(LOADING,s['tail'])
-        if kind=='part':ok=ok and s['tree'][:4]==PRE and s['bodies']>=0 and canvas(s)[-1][2]>=900
+        if kind=='drawing':ok=ok and '图纸1' in page_text(self.link).split('\n')
+        elif kind=='part':ok=ok and s['tree'][:4]==PRE and s['bodies']>=0 and canvas(s)[-1][2]>=900
         else:ok=ok and '前视基准面' in page_text(self.link)
         return s if ok else None
     def cad(self,kind,ref,name,after_reload=()):

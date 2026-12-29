@@ -50,6 +50,48 @@ const cbShell=(()=>{
  const libraryDialog=()=>dialog('添加自定义零件','确认')
  const busy=()=>!!createDialog()||!!libraryDialog()
 
+ // 使用模型创建: a page of its own. One part is ticked, one sheet size chosen, then one 创建.
+ const SHEETS=['A0','A1','A2','A3','A4']
+ const sourceRow=name=>one(named(name).map(e=>e.closest('tr')).filter(Boolean),name)
+ const radios=()=>every().filter(e=>/^input$/i.test(e.tagName)&&e.type==='radio')
+ // The page size below the table is the same kind of box.
+ const sheetBox=()=>one(every().filter(e=>/(^|\s)ant-select-selection(\s|$)/.test(cls(e))&&/^A\d/.test(squash(e.innerText))),'图幅列表')
+ const sheetNow=()=>squash(sheetBox().innerText)
+ const chosenSource=()=>{const on=radios().filter(r=>r.checked);return on.length===1?on[0].closest('tr'):null}
+ let source=null
+ async function sourcePrepare(j){
+  const name=cleanName(j.name)
+  if(!SHEETS.includes(j.sheet))fail('图幅无效')
+  source=null
+  const tab=one(every().filter(e=>e.getAttribute('role')==='tab'&&squash(e.textContent)==='三维设计模型'),'三维设计模型')
+  if(tab.getAttribute('aria-selected')!=='true')fail('未停在三维设计模型')
+  write(one(inputs().filter(e=>/文件名称/.test(e.placeholder||'')),'文件名输入框'),name)
+  await pause(150)
+  press(one(buttons('查询'),'查询'),'查询')
+  await until(()=>{const r=radios();return r.length>0&&r.every(e=>e.closest('tr')?.innerText.includes(name))},12000,'没有找到零件 '+name)
+  await pause(400)
+  const row=sourceRow(name),dot=one([...row.querySelectorAll('input[type=radio]')],name+' 单选')
+  if(!dot.checked)dot.click()
+  await until(()=>chosenSource()===sourceRow(name),4000,'零件未选中')
+  if(sheetNow()!==j.sheet){
+   sheetBox().click()
+   const item=await until(()=>{const a=every().filter(e=>/ant-select-dropdown-menu-item(\s|$)/.test(cls(e))&&squash(e.textContent)===j.sheet);return a.length===1&&a[0]},4000,'图幅列表未打开')
+   item.click()
+   await until(()=>sheetNow()===j.sheet,4000,'图幅未选中')
+  }
+  source={name,sheet:j.sheet}
+  return {name,sheet:sheetNow()}
+ }
+ function sourceConfirm(j){
+  const s=source
+  if(!s||s.name!==j.name)fail('没有待确认的工程图')
+  if(chosenSource()!==sourceRow(s.name)||sheetNow()!==s.sheet)fail('选择已变化')
+  const ok=one(buttons('创建'),'创建')
+  source=null
+  press(ok,'创建')
+  return {clicked:true}
+ }
+
  // Index pages
  const next=()=>outer(every().filter(e=>/(^|[\s-])(btn|pagination)-next(\s|$)/.test(cls(e)))).filter(e=>!off(e)&&![...e.children].some(c=>c.disabled))
  function files(j){
@@ -183,17 +225,19 @@ const cbShell=(()=>{
    return [e.tagName,cls(e).slice(0,70),own(e).slice(0,50),off(e),[r.left,r.top,r.width,r.height].map(Math.round)]
   })}
  }
- const lists=['partList','assemblyList'],models=['part','assembly'],all=[...lists,...models]
+ const lists=['partList','assemblyList'],shown=[...lists,'drawingList'],models=['part','assembly','drawing'],all=[...shown,...models,'drawingSourceList']
  const ops={
-  files:[lists,files],
-  nextPage:[lists,()=>{if(busy())fail('已有打开的对话框');press(one(next(),'下一页'),'下一页');return {}}],
-  createPrepare:[lists,createPrepare],createConfirm:[lists,createConfirm],open:[lists,open],
+  files:[shown,files],
+  nextPage:[shown,()=>{if(busy())fail('已有打开的对话框');press(one(next(),'下一页'),'下一页');return {}}],
+  createPrepare:[lists,createPrepare],createConfirm:[lists,createConfirm],open:[shown,open],
+  sourcePrepare:[['drawingSourceList'],sourcePrepare],sourceConfirm:[['drawingSourceList'],sourceConfirm],
   libraryOpen:[['assembly'],libraryOpen],library:[['assembly'],library],librarySearch:[['assembly'],librarySearch],
   librarySet:[['assembly'],librarySet],libraryConfirm:[['assembly'],libraryConfirm],
   cancel:[all,cancel],
   status:[all,()=>({open:busy(),...notice()})],
   outline:[all,outline],
-  reload:[models,()=>{if(busy())fail('已有打开的对话框');return {go:'reload'}}],
+  // After 确认 the library dialog holds nothing more to lose. In a hidden tab it can stay open for good.
+  reload:[models,()=>{if(busy()&&!(submitted&&!createDialog()))fail('已有打开的对话框');return {go:'reload'}}],
   goto:[all,j=>{if(busy())fail('已有打开的对话框');const to={kind:j.to?.kind,id:j.to?.id??null};cbUrl(to);return {go:to}}]
  }
  return async(j,page)=>{

@@ -20,7 +20,9 @@ class Asm:
     t0=0
     states={}
     epoch=0
-    def __init__(self,clock,stale=False,drop=0,partial=False,first=R,checked=True,off_side=-1,slow=0,fault=(),lines=60,ack=True,rotated=False,wrong_volume=False):
+    def __init__(self,clock,stale=False,drop=0,partial=False,first=R,checked=True,off_side=-1,slow=0,fault=(),lines=60,ack=True,rotated=False,wrong_volume=False,stuck_dialog=False,hidden=0,silent=False):
+        self.hidden,self.silent=hidden,silent   # seconds until the tab comes to the front
+        self.stuck_dialog=stuck_dialog
         self.clock,self.stale,self.drop,self.partial,self.first,self.checked=clock,stale,drop,partial,first,checked
         self.off_side,self.slow,self.fault,self.lines,self.ack,self.rotated=off_side,slow,list(fault),lines,ack,rotated
         self.wrong_volume=wrong_volume
@@ -104,7 +106,7 @@ class Asm:
             b=[[63,'计算',False],[61,'关闭',False]]
             f=[[50,'INPUT','variableInputNumber1','','','',str(self.gap),'',[]]] if cmd=='gap' else []
         self.clock.t+=.02
-        return dict(doc='d'*24,tree=[],bodies=-1,dialogs=d,buttons=b,fields=f,canvas=CANVAS,tail='',visibility='visible',hasFocus=True,saveEpoch=self.epoch)
+        return dict(doc='d'*24,tree=[],bodies=-1,dialogs=d,buttons=b,fields=f,canvas=CANVAS,tail='',visibility='hidden' if self.clock.t<self.hidden else 'visible',hasFocus=True,saveEpoch=self.epoch)
     def panel(self,word):
         def r(ref,own,cls='',tag='SPAN'):return [ref,tag,'',cls,'',own,'','',[0,0,1,1]]
         cmd=self.cmd
@@ -124,7 +126,8 @@ class Asm:
             do,ref=o['do'],o.get('ref')
             rows=self.rows()
             if do=='assemblyInfo':
-                return dict(instances=[r for r in rows if r[3]=='item-name'],commands=[[1,'DIV','tool-item-CmdMate']] if self.clock.t>=self.ready_at else [])
+                dark=self.clock.t<self.hidden or self.silent
+                return dict(assembly=len(self.shown),visibility='hidden' if self.clock.t<self.hidden else 'visible',instances=[] if dark else [r for r in rows if r[3]=='item-name'],commands=[[1,'DIV','tool-item-CmdMate']] if self.clock.t>=self.ready_at else [])
             if do=='treeRows':return dict(rows=rows[o['offset']:o['offset']+7],count=len(rows),scroll=[self.y,24*self.lines,24*len(self.content())])
             if do=='treeScroll':
                 self.y=min(o['top'],max(0,24*(len(self.content())-self.lines)))
@@ -197,6 +200,7 @@ class Asm:
             if self.drop:self.drop-=1
             else:self.server=self.server+([R] if self.partial else [R,F])
             def land():
+                if self.stuck_dialog:return
                 self.dialog_open=False
                 if not self.stale:self.load(False)
             self.due.append((self.clock.t+5,land))
@@ -254,11 +258,30 @@ class Assembly(unittest.TestCase):
     def test_stale_page_is_reloaded_not_confirmed_again(self):
         self.driver(stale=True).execute()
         self.assertEqual((self.count('libraryConfirm'),self.page.loads),(1,2))
+    def test_dialog_that_stays_open_is_settled_by_a_reload(self):
+        self.driver(stuck_dialog=True).execute()
+        self.assertEqual((self.count('libraryConfirm'),self.page.loads),(1,2))
+        with self.assertRaisesRegex(Stop,'对话框未关闭'):self.driver(stuck_dialog=True,drop=1).execute()
+        self.assertEqual(self.count('libraryConfirm'),1)
     def test_lost_insert_is_repeated_only_after_an_empty_reload(self):
         self.driver(drop=1).execute()
         self.assertEqual((self.count('libraryConfirm'),self.page.loads),(2,2))
         with self.assertRaisesRegex(Stop,'仍为空'):self.driver(drop=9).execute()
         self.assertEqual((self.count('libraryConfirm'),self.page.loads),(2,2))
+    def test_background_tab_is_never_taken_for_an_empty_assembly(self):
+        d=self.driver(sent=True,hidden=200)
+        self.page.server=[R,F]
+        d.execute()
+        self.assertEqual(self.count('libraryConfirm'),0)
+        d=self.driver(sent=True,hidden=5000)
+        self.page.server=[R,F]
+        with self.assertRaisesRegex(Stop,'后台'):d.execute()
+        self.assertEqual(self.count('libraryConfirm'),0)
+    def test_count_without_names_stops(self):
+        d=self.driver(silent=True)
+        self.page.server=self.page.shown=[R,F]
+        with self.assertRaisesRegex(Stop,'名称没有显示'):d.execute()
+        self.assertEqual(self.count('libraryConfirm'),0)
     def test_partial_set_stops(self):
         with self.assertRaisesRegex(Stop,'部分'):self.driver(partial=True).execute()
         self.assertEqual(self.count('libraryConfirm'),1)

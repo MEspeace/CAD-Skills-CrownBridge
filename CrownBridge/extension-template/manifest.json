@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CrownBridge · test",
-  "version": "0.6.1",
-  "description": "仅连接贝尔三维设计与三维装配页面，按本机脚本指定的页面执行参数宏。",
+  "version": "0.7.9",
+  "description": "仅连接贝尔三维设计、三维装配与工程图页面，按本机脚本指定的页面执行参数宏。",
   "background": {
     "service_worker": "worker.js"
   },
@@ -59,6 +59,17 @@
     {
       "matches": [
         "https://v2.bell-lab.com/assembly/*"
+      ],
+      "js": [
+        "pages.js",
+        "bell-shell.js",
+        "bell-host.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://v2.bell-lab.com/drawing/*"
       ],
       "js": [
         "pages.js",

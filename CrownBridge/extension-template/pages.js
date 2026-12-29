@@ -1,5 +1,6 @@
 // Shared by the worker and the page scripts. A Bell page is named by kind and ID only, never by URL.
-const cbKinds={'/solidworks/model':'part','/assembly/model':'assembly','/solidworks/index':'partList','/assembly/index':'assemblyList'}
+const cbKinds={'/solidworks/model':'part','/assembly/model':'assembly','/solidworks/index':'partList','/assembly/index':'assemblyList',
+ '/drawing/model':'drawing','/drawing/index':'drawingList','/drawing/selectModel':'drawingSourceList'}
 const cbHex=/^[0-9a-f]{24}$/
 function cbPage(url){
  try{
@@ -16,6 +17,15 @@ function cbUrl(page){
  const list=!!path&&page.kind.endsWith('List')
  if(!path||(list?page.id!=null:!/^\d{1,24}$/.test(page.id||'')))throw Error('页面类型或 ID 无效')
  return 'https://v2.bell-lab.com'+path+(list?'':'?id='+page.id)
+}
+// Hand in a result. The worker can restart in between, so offer the same one again. The server
+// takes each job's result once.
+async function cbDone(id,result){
+ for(let i=0;i<4;i++){
+  try{if(await chrome.runtime.sendMessage({route:'done/'+id,result}))return true}catch{if(!chrome.runtime?.id)return false}
+  await new Promise(r=>setTimeout(r,400))
+ }
+ return false
 }
 // The CrownCAD document in a frame address, without the query string.
 function cbDocument(url){
